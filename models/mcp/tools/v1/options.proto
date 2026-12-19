@@ -1,0 +1,87 @@
+// Package mcp.tools.v1 defines the custom protobuf options understood by
+// protoc-gen-mcp-tools, a protoc plugin that generates MCP (Model Context
+// Protocol) tool registrations from protobuf service definitions.
+//
+// Annotate your services, methods and fields with these options to control
+// the generated MCP surface:
+//
+//	service LibraryService {
+//	  option (mcp.tools.v1.service) = {excluded: true};
+//
+//	  rpc GetBook(GetBookRequest) returns (GetBookResponse) {
+//	    option (mcp.tools.v1.method) = {
+//	      tool_name: "get_book"
+//	      scope: "read"
+//	      required: ["id"]
+//	    };
+//	  }
+//	}
+//
+//	message SearchBooksRequest {
+//	  string query = 1;
+//	  string internal_key = 2 [(mcp.tools.v1.field) = {excluded: true}];
+//	}
+//
+// Consumers only need the .proto file (copy it into your project or depend on
+// this module via buf); the plugin reads the annotations at generation time.
+syntax = "proto3";
+
+package mcp.tools.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/geekgonecrazy/protoc-gen-mcp-tools/proto/mcp/tools/v1;mcptoolsv1";
+
+// ServiceOptions are per-service annotations. Applied via:
+//
+//	option (mcp.tools.v1.service) = {...};
+message ServiceOptions {
+  // Skip the whole service: no MCP tools are generated for any of its RPCs.
+  bool excluded = 1;
+}
+
+// MethodOptions are per-method (per-RPC) annotations. Applied via:
+//
+//	option (mcp.tools.v1.method) = {...};
+message MethodOptions {
+  // Do not generate an MCP tool for this RPC.
+  bool excluded = 1;
+  // Tool name exposed to MCP clients. Defaults to the snake_case form of the
+  // RPC name (e.g. ListRoutines -> "list_routines").
+  string tool_name = 2;
+  // Tool description shown to the model. Defaults to the RPC's leading
+  // comments (trimmed).
+  string description = 3;
+  // OAuth scope required to call the tool (e.g. "read" or "write"). Empty =
+  // no scope check. Enforced at runtime through MCPToolsOptions.Scoper.
+  string scope = 4;
+  // Request fields (by protojson JSON name, e.g. "routineId") that the
+  // generated schema marks as required. Every name is validated against the
+  // request message at generation time; an unknown name fails generation.
+  repeated string required = 5;
+}
+
+// FieldOptions are per-field annotations. Applied via:
+//
+//	field = 1 [(mcp.tools.v1.field) = {excluded: true}];
+//	field = 2 [(mcp.tools.v1.field).description = "Human-readable hint"];
+message FieldOptions {
+  // Omit the field from the generated input schema entirely. Because the
+  // handler unmarshals arguments with strict protojson, clients that send an
+  // excluded field get an error back (and the model can self-correct).
+  bool excluded = 1;
+  // Adds/overrides the "description" of the field's JSON schema property.
+  string description = 2;
+}
+
+extend google.protobuf.ServiceOptions {
+  ServiceOptions service = 51001;
+}
+
+extend google.protobuf.MethodOptions {
+  MethodOptions method = 51001;
+}
+
+extend google.protobuf.FieldOptions {
+  FieldOptions field = 51001;
+}

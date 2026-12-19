@@ -1,0 +1,411 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/geekgonecrazy/courier/store"
+)
+
+type mailMessageStore struct{ db *sql.DB }
+
+// summaryCols are the columns of a message summary: everything except the
+// bodies and raw bytes. Order must match scanMessage.
+const summaryCols = `id, account_id, folder_id, uid_validity, uid, message_id, subject, from_json, to_json, cc_json,
+	participants, sent_at, internal_at, size, seen, flagged, draft, answered, attachments_json, preview,
+	present, created_at, updated_at`
+
+// searchWord splits a user query into index terms the same way the
+// unicode61 tokenizer splits documents: runs of letters and digits.
+var searchWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
+
+// BuildSearchQuery turns free text into an FTS5 expression: each word becomes
+// a prefix term, all of which must match. Anything the tokenizer would drop
+// (quotes, operators, punctuation) is dropped here too, so user input can
+// never inject FTS5 syntax.
+func BuildSearchQuery(q string, maxTerms int) string {
+	words := searchWord.FindAllString(q, maxTerms)
+	parts := make([]string, 0, len(words))
+	for _, w := range words {
+		parts = append(parts, strings.ToLower(w)+"*")
+	}
+	return strings.Join(parts, " ")
+}
+
+func marshalJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "null"
+	}
+	return string(b)
+}
+
+func decodeAddresses(s string) []store.MailAddress {
+	if s == "" {
+		return nil
+	}
+	var out []store.MailAddress
+	_ = json.Unmarshal([]byte(s), &out)
+	return out
+}
+
+func decodeAttachments(s string) []store.MailAttachment {
+	if s == "" {
+		return nil
+	}
+	var out []store.MailAttachment
+	_ = json.Unmarshal([]byte(s), &out)
+	return out
+}
+
+// scanner is satisfied by *sql.Row and *sql.Rows.
+type scanner interface{ Scan(dest ...any) error }
+
+// scanMessage reads the summaryCols into m, then any extra columns into
+// extra (used for the body columns).
+func scanMessage(row scanner, m *store.MailMessage, extra ...any) error {
+	var (
+		fromJSON, toJSON, ccJSON, attJSON string
+		sentAt                            sql.NullInt64
+		internalAt                        int64
+		seen, flagged, draft, answered    int64
+		present, created, updated         int64
+	)
+	dest := []any{&m.ID, &m.AccountID, &m.FolderID, &m.UIDValidity, &m.UID, &m.MessageID, &m.Subject,
+		&fromJSON, &toJSON, &ccJSON, &m.Participants, &sentAt, &internalAt, &m.Size,
+		&seen, &flagged, &draft, &answered, &attJSON, &m.Preview, &present, &created, &updated}
+	if err := row.Scan(append(dest, extra...)...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.ErrNotFound
+		}
+		return err
+	}
+	if fromJSON != "" && fromJSON != "null" {
+		var a store.MailAddress
+		if json.Unmarshal([]byte(fromJSON), &a) == nil {
+			m.From = &a
+		}
+	}
+	m.To = decodeAddresses(toJSON)
+	m.Cc = decodeAddresses(ccJSON)
+	m.Attachments = decodeAttachments(attJSON)
+	if sentAt.Valid {
+		t := time.Unix(sentAt.Int64, 0).UTC()
+		m.SentAt = &t
+	}
+	m.InternalAt = time.Unix(internalAt, 0).UTC()
+	m.Seen = seen != 0
+	m.Flagged = flagged != 0
+	m.Draft = draft != 0
+	m.Answered = answered != 0
+	m.Present = present != 0
+	m.CreatedAt = time.Unix(created, 0).UTC()
+	m.UpdatedAt = time.Unix(updated, 0).UTC()
+	return nil
+}
+
+// prefixCols qualifies a column list with a table alias.
+func prefixCols(alias, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, p := range parts {
+		parts[i] = alias + "." + strings.TrimSpace(p)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ownedFolder restricts a folder id to those belonging to the user's accounts.
+const ownedFolder = `folder_id IN (SELECT f.id FROM mail_folders f JOIN mail_accounts a ON a.id = f.account_id
+	WHERE a.user_id = ?)`
+
+func (s *mailMessageStore) List(ctx context.Context, userID int64, f store.MessageListFilter) ([]*store.MailMessage, *int32, error) {
+	defer trackDBOp("select", "mail_messages", "List")()
+	if f.Limit <= 0 {
+		f.Limit = 50
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	q := `SELECT ` + summaryCols + ` FROM mail_messages WHERE folder_id = ? AND present = 1 AND ` + ownedFolder
+	args := []any{f.FolderID, userID}
+	if f.UnreadOnly {
+		q += ` AND seen = 0`
+	}
+	// Fetch one extra row to learn whether another page exists.
+	q += ` ORDER BY uid DESC LIMIT ? OFFSET ?`
+	args = append(args, f.Limit+1, f.Offset)
+
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var out []*store.MailMessage
+	for rows.Next() {
+		m := &store.MailMessage{}
+		if err := scanMessage(rows, m); err != nil {
+			return nil, nil, err
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var next *int32
+	if int32(len(out)) > f.Limit {
+		out = out[:f.Limit]
+		n := f.Offset + f.Limit
+		next = &n
+	}
+	return out, next, nil
+}
+
+func (s *mailMessageStore) Search(ctx context.Context, userID int64, query string, accountID int64, limit int32) ([]*store.MailMessage, error) {
+	defer trackDBOp("select", "mail_fts", "Search")()
+	match := BuildSearchQuery(query, 8)
+	if match == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	q := `SELECT ` + prefixCols("m", summaryCols) + ` FROM mail_fts
+		JOIN mail_messages m ON m.id = mail_fts.rowid
+		WHERE mail_fts MATCH ? AND m.present = 1
+		  AND m.account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`
+	args := []any{match, userID}
+	if accountID != 0 {
+		q += ` AND m.account_id = ?`
+		args = append(args, accountID)
+	}
+	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
+	defer rows.Close()
+	var out []*store.MailMessage
+	for rows.Next() {
+		m := &store.MailMessage{}
+		if err := scanMessage(rows, m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *mailMessageStore) Get(ctx context.Context, userID, id int64) (*store.MailMessage, error) {
+	defer trackDBOp("select", "mail_messages", "Get")()
+	return s.get(ctx, `id = ? AND account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`, id, userID)
+}
+
+func (s *mailMessageStore) GetForSync(ctx context.Context, id int64) (*store.MailMessage, error) {
+	defer trackDBOp("select", "mail_messages", "GetForSync")()
+	return s.get(ctx, `id = ?`, id)
+}
+
+// get loads a present message with its text and HTML bodies (not the raw
+// MIME bytes, which only the sync engine needs).
+func (s *mailMessageStore) get(ctx context.Context, where string, args ...any) (*store.MailMessage, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+summaryCols+`, body_text, body_html FROM mail_messages WHERE `+where+` AND present = 1`, args...)
+	m := &store.MailMessage{}
+	if err := scanMessage(row, m, &m.BodyText, &m.BodyHTML); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (s *mailMessageStore) Upsert(ctx context.Context, m *store.MailMessage) error {
+	defer trackDBOp("write", "mail_messages", "Upsert")()
+	var fromJSON any
+	if m.From != nil {
+		fromJSON = marshalJSON(*m.From)
+	}
+	var sentAt any
+	if m.SentAt != nil {
+		sentAt = m.SentAt.Unix()
+	}
+	raw := m.Raw
+	if raw == nil {
+		raw = []byte{}
+	}
+	now := time.Now().Unix()
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO mail_messages(account_id, folder_id, uid_validity, uid, message_id, subject, from_json, to_json,
+			cc_json, participants, sent_at, internal_at, size, seen, flagged, draft, answered, attachments_json,
+			preview, body_text, body_html, raw, sha256, present, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+		ON CONFLICT(folder_id, uid_validity, uid) DO UPDATE SET
+			account_id = excluded.account_id,
+			message_id = excluded.message_id,
+			subject = excluded.subject,
+			from_json = excluded.from_json,
+			to_json = excluded.to_json,
+			cc_json = excluded.cc_json,
+			participants = excluded.participants,
+			sent_at = excluded.sent_at,
+			internal_at = excluded.internal_at,
+			size = excluded.size,
+			seen = excluded.seen,
+			flagged = excluded.flagged,
+			draft = excluded.draft,
+			answered = excluded.answered,
+			attachments_json = excluded.attachments_json,
+			preview = excluded.preview,
+			body_text = excluded.body_text,
+			body_html = excluded.body_html,
+			raw = excluded.raw,
+			sha256 = excluded.sha256,
+			present = 1,
+			updated_at = excluded.updated_at`,
+		m.AccountID, m.FolderID, m.UIDValidity, m.UID, m.MessageID, m.Subject, fromJSON,
+		marshalJSON(m.To), marshalJSON(m.Cc), m.Participants, sentAt, m.InternalAt.Unix(), m.Size,
+		boolInt(m.Seen), boolInt(m.Flagged), boolInt(m.Draft), boolInt(m.Answered), marshalJSON(m.Attachments),
+		m.Preview, m.BodyText, m.BodyHTML, raw, m.SHA256, now, now)
+	if err != nil {
+		return fmt.Errorf("upsert message: %w", err)
+	}
+	return nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (s *mailMessageStore) StoredUIDs(ctx context.Context, folderID int64, uidValidity uint32) ([]uint32, error) {
+	defer trackDBOp("select", "mail_messages", "StoredUIDs")()
+	return s.uids(ctx, `SELECT uid FROM mail_messages WHERE folder_id = ? AND uid_validity = ? ORDER BY uid`,
+		folderID, uidValidity)
+}
+
+func (s *mailMessageStore) PresentFlags(ctx context.Context, folderID int64, uidValidity uint32) (map[uint32]store.MessageFlags, error) {
+	defer trackDBOp("select", "mail_messages", "PresentFlags")()
+	rows, err := s.db.QueryContext(ctx, `SELECT uid, seen, flagged, draft, answered FROM mail_messages
+		WHERE folder_id = ? AND uid_validity = ? AND present = 1 ORDER BY uid`, folderID, uidValidity)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[uint32]store.MessageFlags)
+	for rows.Next() {
+		var (
+			uid                            uint32
+			seen, flagged, draft, answered int64
+		)
+		if err := rows.Scan(&uid, &seen, &flagged, &draft, &answered); err != nil {
+			return nil, err
+		}
+		out[uid] = store.MessageFlags{Seen: seen != 0, Flagged: flagged != 0, Draft: draft != 0, Answered: answered != 0}
+	}
+	return out, rows.Err()
+}
+
+func (s *mailMessageStore) uids(ctx context.Context, q string, args ...any) ([]uint32, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uint32
+	for rows.Next() {
+		var u uint32
+		if err := rows.Scan(&u); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (s *mailMessageStore) Relocate(ctx context.Context, id, folderID int64, uidValidity, uid uint32) error {
+	defer trackDBOp("write", "mail_messages", "Relocate")()
+	return withTx(s.db, ctx, func(tx *sql.Tx) error {
+		// Any other row for this UID in the destination is a copy a sync
+		// stored meanwhile, or a stale row from an earlier UIDVALIDITY; it is
+		// replaced by the original row, which keeps its ID.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_messages
+			WHERE folder_id = ? AND uid = ? AND id <> ?`, folderID, uid, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE mail_messages
+			SET folder_id = ?, uid_validity = ?, uid = ?, present = 1, updated_at = ?
+			WHERE id = ?`, folderID, uidValidity, uid, time.Now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err == nil && n != 1 {
+			return store.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func (s *mailMessageStore) MarkAbsent(ctx context.Context, folderID int64, uidValidity uint32, uids []uint32) error {
+	if len(uids) == 0 {
+		return nil
+	}
+	defer trackDBOp("update", "mail_messages", "MarkAbsent")()
+	return withTx(s.db, ctx, func(tx *sql.Tx) error {
+		now := time.Now().Unix()
+		for _, uid := range uids {
+			if _, err := tx.ExecContext(ctx, `UPDATE mail_messages SET present = 0, updated_at = ?
+				WHERE folder_id = ? AND uid_validity = ? AND uid = ? AND present = 1`, now, folderID, uidValidity, uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *mailMessageStore) MarkAllAbsent(ctx context.Context, folderID int64, uidValidity uint32) error {
+	defer trackDBOp("update", "mail_messages", "MarkAllAbsent")()
+	_, err := s.db.ExecContext(ctx, `UPDATE mail_messages SET present = 0, updated_at = ?
+		WHERE folder_id = ? AND uid_validity = ? AND present = 1`, time.Now().Unix(), folderID, uidValidity)
+	return err
+}
+
+func (s *mailMessageStore) SetFlags(ctx context.Context, folderID int64, uidValidity uint32, flags map[uint32]store.MessageFlags) error {
+	if len(flags) == 0 {
+		return nil
+	}
+	defer trackDBOp("update", "mail_messages", "SetFlags")()
+	return withTx(s.db, ctx, func(tx *sql.Tx) error {
+		now := time.Now().Unix()
+		for uid, fl := range flags {
+			if _, err := tx.ExecContext(ctx, `UPDATE mail_messages
+				SET seen = ?, flagged = ?, draft = ?, answered = ?, updated_at = ?
+				WHERE folder_id = ? AND uid_validity = ? AND uid = ? AND present = 1`,
+				boolInt(fl.Seen), boolInt(fl.Flagged), boolInt(fl.Draft), boolInt(fl.Answered), now,
+				folderID, uidValidity, uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *mailMessageStore) SetSeen(ctx context.Context, userID, id int64, seen bool) (*store.MailMessage, error) {
+	defer trackDBOp("update", "mail_messages", "SetSeen")()
+	res, err := s.db.ExecContext(ctx, `UPDATE mail_messages SET seen = ?, updated_at = ?
+		WHERE id = ? AND present = 1 AND account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`,
+		boolInt(seen), time.Now().Unix(), id, userID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, store.ErrNotFound
+	}
+	return s.Get(ctx, userID, id)
+}

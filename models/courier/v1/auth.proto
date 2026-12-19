@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package courier.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message User {
+  int64 id = 1;
+  string email = 2;
+  string name = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message RegisterRequest {
+  string email = 1;
+  string password = 2;
+  string name = 3;
+}
+message RegisterResponse {
+  User user = 1;
+}
+
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+  bool remember_me = 3;
+}
+message LoginResponse {
+  User user = 1;
+}
+
+message RefreshRequest {}
+message RefreshResponse {}
+
+message LogoutRequest {}
+message LogoutResponse {}
+
+message MeRequest {}
+message MeResponse {
+  User user = 1;
+}
+
+// Connected apps: OAuth clients (e.g. AI agents) authorized against the MCP
+// endpoint, with their token rotation state. Revoking kills the client's
+// refresh token families; short-lived access tokens then expire naturally.
+message ConnectedApp {
+  string client_id = 1;
+  string name = 2;
+  google.protobuf.Timestamp connected_at = 3;
+  google.protobuf.Timestamp last_active_at = 4;
+  bool active = 5;  // has at least one non-revoked refresh token
+}
+
+message ListConnectedAppsRequest {}
+message ListConnectedAppsResponse {
+  repeated ConnectedApp apps = 1;
+}
+
+message RevokeConnectedAppRequest {
+  string client_id = 1;
+}
+message RevokeConnectedAppResponse {}
+
+// Account management.
+message UpdateMeRequest {
+  string name = 1;
+  string email = 2;
+}
+message UpdateMeResponse {
+  User user = 1;
+}
+
+message ChangePasswordRequest {
+  string current_password = 1;
+  string new_password = 2;
+}
+message ChangePasswordResponse {}
+
+message RevokeAllSessionsRequest {}
+message RevokeAllSessionsResponse {}

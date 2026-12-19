@@ -1,0 +1,51 @@
+server:
+  address: ":8080"
+  internal_address: ":9090"             # /health, /health/ready, /metrics. Empty to disable.
+  # Externally-reachable base URL (scheme + host, no trailing slash). Required
+  # when MCP is enabled: used as the OAuth issuer, the RFC 8707 resource
+  # indicator audience, and to build discovery document URLs.
+  public_url: "https://mail.example.com"
+  read_timeout: 15s
+  write_timeout: 30s
+  shutdown_timeout: 10s
+
+database:
+  path: ./data/courier.db                  # created with owner-only permissions
+
+auth:
+  # ES256 signing key, required. Two accepted forms:
+  #   - single-line base64 (PKCS#8 DER) — use for ${JWT_PRIVATE_KEY} env refs
+  #   - PKCS#8 PEM block — use with a YAML block scalar (jwt_private_key: |)
+  # Generate with: go run ./cmd/genkeys
+  jwt_private_key: "${JWT_PRIVATE_KEY}"
+  access_token_ttl: 15m                 # short-lived; both browser and MCP tokens
+  refresh_token_ttl: 720h               # 30 days, rotated per use, revocable
+  registration_open: false              # flip true once to bootstrap your account
+  cookie_domain: ""                     # leave empty to default to request host
+  cookie_secure: true                   # set false only for local http dev
+
+mcp:
+  enabled: true                         # serves /mcp + the OAuth endpoints
+  access_token_ttl: 15m                 # day-to-day validation is stateless JWT verification
+  code_ttl: 60s                         # one-time authorization codes
+
+mail:
+  # AES-256 key that encrypts IMAP passwords at rest (AES-256-GCM). Required;
+  # 32 bytes, base64-encoded. Generate with: go run ./cmd/genkeys
+  encryption_key: "${MAIL_ENCRYPTION_KEY}"
+  # Sending is not implemented yet. Leave false: SendMail refuses with a clear
+  # error until sending exists and this is switched on deliberately.
+  sending_enabled: false
+  initial_fetch: 200                    # newest messages fetched per folder on the first sync
+  backfill_page: 100                    # older messages fetched per background pass
+  poll_interval: 60s                   # how often each account is checked for new mail
+  connect_timeout: 30s                  # dial + TLS handshake + login
+  sync_timeout: 10m                     # one sync pass over all folders of an account
+
+calendar:
+  poll_interval: 15m                   # how often each CalDAV account is synced
+  sync_timeout: 5m
+
+log:
+  level: info                           # debug | info | warn | error
+  format: text                          # text | json

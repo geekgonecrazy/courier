@@ -1,0 +1,688 @@
+package router
+
+// End-to-end tests of the mail and calendar API over HTTP: the full router
+// with real engines, talking to the in-memory IMAP server (internal/imaptest)
+// and the scripted CalDAV server (internal/caldavtest). No real account is
+// involved; every credential here is synthetic test data.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/geekgonecrazy/courier/config"
+	"github.com/geekgonecrazy/courier/controllers"
+	"github.com/geekgonecrazy/courier/core/auth"
+	"github.com/geekgonecrazy/courier/core/calsync"
+	"github.com/geekgonecrazy/courier/core/mailsync"
+	"github.com/geekgonecrazy/courier/core/secret"
+	"github.com/geekgonecrazy/courier/internal/caldavtest"
+	"github.com/geekgonecrazy/courier/internal/imaptest"
+	"github.com/geekgonecrazy/courier/store/sqlite"
+
+	v1imap "github.com/emersion/go-imap"
+)
+
+const (
+	testEmail    = "owner@example.com"
+	testPassword = "correct-horse-battery"
+	// Synthetic IMAP password of the in-memory server.
+	imapPassword = imaptest.Password
+)
+
+func msg(n int, body string) string {
+	return "From: Alice Example <alice@example.com>\r\nTo: rita@example.com\r\nSubject: Message number " +
+		strconv.Itoa(n) + "\r\nDate: Tue, 16 Dec 2025 09:15:00 +0100\r\nMessage-ID: <msg-" + strconv.Itoa(n) +
+		"@example.com>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
+}
+
+const htmlMsg = "From: bob@example.com\r\nTo: rita@example.com\r\nSubject: HTML invoice\r\n" +
+	"Content-Type: multipart/alternative; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n" +
+	"Please pay invoice 7\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Please pay <b>invoice</b> 7</p>\r\n--b--\r\n"
+
+// Stack is the whole app wired as in cmd/server, minus background scheduling.
+type Stack struct {
+	Handler http.Handler
+	St      *sqlite.Store
+	IMAP    *imaptest.Server
+	DAV     *caldavtest.Server
+	DAVURL  string
+	keys    *auth.KeySet
+}
+
+func newStack(t *testing.T) *Stack {
+	t.Helper()
+	imap := imaptest.Start(t)
+	dav, davURL := caldavtest.Start(t)
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "mail.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	keys, err := auth.GenerateKeySet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := discardLogger()
+	cfg := config.Config{
+		Server: config.ServerConfig{Address: ":0", PublicURL: "https://mail.test"},
+		Auth: config.AuthConfig{
+			AccessTokenTTL: 15 * time.Minute, RefreshTokenTTL: 720 * time.Hour, CookieSecure: true,
+		},
+		MCP:  config.MCPConfig{Enabled: true, AccessTokenTTL: 15 * time.Minute, CodeTTL: 5 * time.Second},
+		Mail: config.MailConfig{SendingEnabled: false},
+	}
+	// The single user (registration is closed).
+	if _, err := st.Users().Create(ctxBackground(), testEmail, mustHash(t, testPassword), "Owner"); err != nil {
+		t.Fatal(err)
+	}
+	authCtrl := controllers.NewAuthController(st, keys, Issuer(cfg.Server.PublicURL), cfg.Auth,
+		controllers.CookieOptions{Secure: true})
+	mailCtrl := controllers.NewMailController(st,
+		mailsync.NewEngine(st, box, mailsync.Config{InitialFetch: 3, BackfillPage: 2}, logger), nil, cfg.Mail)
+	calendarCtrl := controllers.NewCalendarController(st, calsync.NewEngine(st, box, logger), nil)
+	handler, err := New(ctxBackground(), Deps{
+		Cfg: cfg, Logger: logger, Keys: keys, Auth: authCtrl, Mail: mailCtrl, Calendar: calendarCtrl,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Stack{Handler: handler, St: st, IMAP: imap, DAV: dav, DAVURL: davURL, keys: keys}
+}
+
+// call performs an authenticated JSON request and decodes the JSON reply.
+func call(t *testing.T, client *http.Client, base, cookies, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, base+path, rdr)
+	req.Header.Set("Cookie", cookies)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+// signIn logs the single test user in through a cookie-jar client, so
+// browser-style requests (the OAuth consent endpoint included) carry the
+// session cookies automatically.
+func signIn(t *testing.T, srv *httptest.Server) (*http.Client, string) {
+	t.Helper()
+	client := srv.Client()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Jar = jar
+	cookies := login(t, client, srv.URL, testEmail, testPassword)
+	return client, cookies
+}
+
+func str(m map[string]any, key string) string {
+	v, _ := m[key].(string)
+	return v
+}
+
+func nested(m map[string]any, key string) map[string]any {
+	v, _ := m[key].(map[string]any)
+	return v
+}
+
+func TestMailAPIEndToEnd(t *testing.T) {
+	stack := newStack(t)
+	inbox := stack.IMAP.Mailbox("INBOX")
+	for i := 1; i <= 5; i++ {
+		stack.IMAP.Add(inbox, msg(i, "Body of message "+strconv.Itoa(i)+". Please pay invoice "+strconv.Itoa(i)))
+	}
+	htmlUID := stack.IMAP.Add(inbox, htmlMsg)
+
+	srv := httptest.NewServer(stack.Handler)
+	defer srv.Close()
+	client, cookies := signIn(t, srv)
+
+	// --- add an account: the password travels once and never comes back ---
+	status, created := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{
+		"label": "Test", "imapHost": stack.IMAP.Host(), "imapPort": stack.IMAP.Port(),
+		"tlsMode": "TLS_MODE_NONE", "username": imaptest.Username, "password": imapPassword,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create account: status %d body %v", status, created)
+	}
+	acct := nested(created, "account")
+	acctID := str(acct, "id")
+	if acctID == "" || str(acct, "username") != imaptest.Username {
+		t.Fatalf("account = %v", created)
+	}
+	if raw, _ := json.Marshal(created); strings.Contains(string(raw), imapPassword) || strings.Contains(strings.ToLower(string(raw)), "password") {
+		t.Fatalf("password leaked in account response: %s", raw)
+	}
+	// The stored password is ciphertext, not the password.
+	var stored string
+	if err := stack.St.DB().QueryRow(`SELECT password_enc FROM mail_accounts WHERE id = ?`, acctID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(stored, "v1:") || strings.Contains(stored, imapPassword) {
+		t.Fatalf("password not encrypted at rest: %q", stored)
+	}
+	// Validation: a missing password or host is rejected.
+	if status, _ := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{"imapHost": "h"}); status != http.StatusBadRequest {
+		t.Fatalf("invalid account: status %d, want 400", status)
+	}
+
+	// --- sync now, then browse ---
+	status, synced := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":sync", map[string]any{})
+	acct = nested(synced, "account")
+	if status != http.StatusOK || str(acct, "lastError") != "" || acct["syncing"] != false {
+		t.Fatalf("sync: status %d body %v", status, synced)
+	}
+	status, folders := call(t, client, srv.URL, cookies, "GET", "/v1/mail/accounts/"+acctID+"/folders", nil)
+	if status != http.StatusOK {
+		t.Fatalf("folders: %d %v", status, folders)
+	}
+	list := folders["folders"].([]any)
+	if len(list) != 3 {
+		t.Fatalf("folders = %v", folders)
+	}
+	var inboxFolder map[string]any
+	for _, f := range list {
+		if m := f.(map[string]any); str(m, "name") == "INBOX" {
+			inboxFolder = m
+		}
+	}
+	if inboxFolder == nil || str(inboxFolder, "kind") != "MAIL_FOLDER_KIND_INBOX" {
+		t.Fatalf("INBOX folder = %v", folders)
+	}
+	folderID := str(inboxFolder, "id")
+	// The first pass takes the newest 3 plus one backfill page of 2; older
+	// mail keeps arriving on later passes. Sync until everything is here.
+	for i := 0; i < 5; i++ {
+		_, f := call(t, client, srv.URL, cookies, "GET", "/v1/mail/accounts/"+acctID+"/folders", nil)
+		if n := f["folders"].([]any); len(n) == 3 && n[0].(map[string]any)["totalCount"] == float64(6) {
+			break
+		}
+		_, _ = call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":sync", map[string]any{})
+	}
+
+	status, page1 := call(t, client, srv.URL, cookies, "GET",
+		"/v1/mail/folders/"+folderID+"/messages?pageSize=3", nil)
+	msgs1 := page1["messages"].([]any)
+	next := str(page1, "nextPageToken")
+	if status != http.StatusOK || len(msgs1) != 3 || next == "" {
+		t.Fatalf("page 1: status %d body %v", status, page1)
+	}
+	if m := msgs1[0].(map[string]any); str(m, "bodyText") != "" || str(m, "subject") != "HTML invoice" {
+		t.Fatalf("list should carry summaries without bodies: %v", msgs1[0])
+	}
+	// Follow the cursor until exhausted (older mail backfills as we go).
+	var all []map[string]any
+	seen := map[string]bool{}
+	for page := 0; page < 10; page++ {
+		for _, m := range msgs1 {
+			mm := m.(map[string]any)
+			if !seen[str(mm, "id")] {
+				seen[str(mm, "id")] = true
+				all = append(all, mm)
+			}
+		}
+		if next == "" {
+			break
+		}
+		status, page1 = call(t, client, srv.URL, cookies, "GET",
+			"/v1/mail/folders/"+folderID+"/messages?pageSize=3&pageToken="+url.QueryEscape(next), nil)
+		if status != http.StatusOK {
+			t.Fatalf("page: %d %v", status, page1)
+		}
+		msgs1 = page1["messages"].([]any)
+		next = str(page1, "nextPageToken")
+	}
+	if len(all) != 6 {
+		t.Fatalf("paged through %d distinct messages, want 6", len(all))
+	}
+
+	// --- read a message: text by default, HTML on request ---
+	htmlID := str(all[0], "id")
+	status, full := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages/"+htmlID, nil)
+	m := nested(full, "message")
+	if status != http.StatusOK || !strings.HasPrefix(str(m, "bodyText"), "Please pay invoice 7") || str(m, "bodyHtml") != "" {
+		t.Fatalf("get without html: status %d message %v", status, m)
+	}
+	status, full = call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages/"+htmlID+"?includeHtml=true", nil)
+	m = nested(full, "message")
+	if !strings.Contains(str(m, "bodyHtml"), "<b>invoice</b>") {
+		t.Fatalf("get with html: %v", m)
+	}
+
+	// --- mark read: local state and the server agree ---
+	if m["seen"] != false {
+		t.Fatalf("new message should be unread: %v", m)
+	}
+	status, marked := call(t, client, srv.URL, cookies, "POST", "/v1/mail/messages/"+htmlID+":mark-read", map[string]any{})
+	if status != http.StatusOK || nested(marked, "message")["seen"] != true {
+		t.Fatalf("mark read: status %d body %v", status, marked)
+	}
+	if !stack.IMAP.HasFlag(inbox, uint32(htmlUID), v1imap.SeenFlag) {
+		t.Fatal("\\Seen was not set on the IMAP server")
+	}
+	// Unread-only listing skips it; counts follow.
+	status, unread := call(t, client, srv.URL, cookies, "GET",
+		"/v1/mail/folders/"+folderID+"/messages?unreadOnly=true&pageSize=100", nil)
+	if n := len(unread["messages"].([]any)); n != 5 {
+		t.Fatalf("unread = %d, want 5", n)
+	}
+
+	// --- search ---
+	status, hits := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?query=invoice+3", nil)
+	if status != http.StatusOK || len(hits["messages"].([]any)) != 1 ||
+		str(hits["messages"].([]any)[0].(map[string]any), "subject") != "Message number 3" {
+		t.Fatalf("search: status %d body %v", status, hits)
+	}
+	if status, _ := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?query=%20", nil); status != http.StatusBadRequest {
+		t.Fatalf("empty search: status %d, want 400", status)
+	}
+
+	// --- test connection ---
+	status, tested := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":test", map[string]any{})
+	if status != http.StatusOK || tested["ok"] != true || tested["folderCount"] != float64(3) {
+		t.Fatalf("test connection: status %d body %v", status, tested)
+	}
+
+	// --- sending is refused ---
+	status, sent := call(t, client, srv.URL, cookies, "POST", "/v1/mail/send",
+		map[string]any{"to": []string{"someone@example.com"}, "subject": "hi", "body": "hello"})
+	if status != http.StatusBadRequest || !strings.Contains(str(sent, "message"), "Sending is not enabled yet") {
+		t.Fatalf("send: status %d body %v", status, sent)
+	}
+
+	// --- accounts never expose passwords; delete cascades ---
+	status, accounts := call(t, client, srv.URL, cookies, "GET", "/v1/mail/accounts", nil)
+	if raw, _ := json.Marshal(accounts); status != http.StatusOK || strings.Contains(strings.ToLower(string(raw)), "password") {
+		t.Fatalf("list accounts: status %d body %s", status, raw)
+	}
+	if status, _ := call(t, client, srv.URL, cookies, "DELETE", "/v1/mail/accounts/"+acctID, nil); status != http.StatusOK {
+		t.Fatalf("delete account: status %d", status)
+	}
+	if status, _ := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages/"+htmlID, nil); status != http.StatusNotFound {
+		t.Fatalf("message after account delete: status %d, want 404", status)
+	}
+}
+
+func TestCalendarAPIEndToEnd(t *testing.T) {
+	stack := newStack(t)
+	stack.DAV.AddCalendar("/me/calendars/work/", "Work", "#03a9f4")
+	stack.DAV.AddCalendar("/me/calendars/tasks/", "Tasks", "", "VTODO")
+	stack.DAV.AddObject("/me/calendars/work/", "/me/calendars/work/standup.ics",
+		"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Test//EN\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTAMP:20261218T080000Z\r\n"+
+			"DTSTART:20261221T090000Z\r\nDTEND:20261221T093000Z\r\nSUMMARY:Team standup\r\nLOCATION:Room 4\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+	srv := httptest.NewServer(stack.Handler)
+	defer srv.Close()
+	client, cookies := signIn(t, srv)
+
+	status, created := call(t, client, srv.URL, cookies, "POST", "/v1/calendar/accounts", map[string]any{
+		"label": "iCloud", "url": stack.DAVURL, "username": caldavtest.Username, "password": caldavtest.Password,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create calendar account: status %d body %v", status, created)
+	}
+	acctID := str(nested(created, "account"), "id")
+	if raw, _ := json.Marshal(created); strings.Contains(strings.ToLower(string(raw)), "password") {
+		t.Fatalf("password leaked: %s", raw)
+	}
+
+	status, synced := call(t, client, srv.URL, cookies, "POST", "/v1/calendar/accounts/"+acctID+":sync", map[string]any{})
+	if status != http.StatusOK || str(nested(synced, "account"), "lastError") != "" {
+		t.Fatalf("calendar sync: status %d body %v", status, synced)
+	}
+	status, cals := call(t, client, srv.URL, cookies, "GET", "/v1/calendar/accounts/"+acctID+"/calendars", nil)
+	list := cals["calendars"].([]any)
+	if status != http.StatusOK || len(list) != 1 || str(list[0].(map[string]any), "name") != "Work" ||
+		str(list[0].(map[string]any), "color") != "#03a9f4" {
+		t.Fatalf("calendars: status %d body %v (task list should be skipped)", status, cals)
+	}
+	calID := str(list[0].(map[string]any), "id")
+
+	status, events := call(t, client, srv.URL, cookies, "GET",
+		"/v1/calendar/calendars/"+calID+"/events?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z", nil)
+	if status != http.StatusOK || len(events["events"].([]any)) != 1 {
+		t.Fatalf("events: status %d body %v", status, events)
+	}
+	ev := events["events"].([]any)[0].(map[string]any)
+	if str(ev, "summary") != "Team standup" || str(ev, "location") != "Room 4" || ev["allDay"] != false ||
+		str(ev, "startAt") != "2026-12-21T09:00:00Z" {
+		t.Fatalf("event = %v", ev)
+	}
+	eventID := str(ev, "id")
+	status, one := call(t, client, srv.URL, cookies, "GET", "/v1/calendar/events/"+eventID, nil)
+	if status != http.StatusOK || !strings.Contains(str(nested(one, "event"), "ical"), "BEGIN:VEVENT") {
+		t.Fatalf("get event: status %d body %v", status, one)
+	}
+	// No window given: defaults to today onward and may legitimately be empty.
+	if status, _ := call(t, client, srv.URL, cookies, "GET", "/v1/calendar/calendars/"+calID+"/events", nil); status != http.StatusOK {
+		t.Fatalf("default window: status %d", status)
+	}
+	if status, _ := call(t, client, srv.URL, cookies, "GET",
+		"/v1/calendar/calendars/"+calID+"/events?from=2027-01-01T00:00:00Z&to=2026-01-01T00:00:00Z", nil); status != http.StatusBadRequest {
+		t.Fatalf("inverted window: status %d, want 400", status)
+	}
+}
+
+// mcpAccessToken runs the OAuth flow (DCR → consent → token) for an MCP
+// client and returns a bearer token with the given scope.
+func mcpAccessToken(t *testing.T, client *http.Client, base, cookies, scope string) string {
+	t.Helper()
+	res, err := client.Post(base+"/oauth/register", "application/json",
+		strings.NewReader(`{"client_name":"Agent","redirect_uris":["http://localhost:5173/callback"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&reg); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("DCR: status %d body %v", res.StatusCode, reg)
+	}
+	clientID := reg["client_id"].(string)
+
+	verifier := pkceVerifier(t)
+	authorizeQuery := fmt.Sprintf("response_type=code&client_id=%s&redirect_uri=%s&scope=%s&code_challenge=%s&code_challenge_method=S256&resource=https://mail.test/mcp&state=xyz",
+		url.QueryEscape(clientID), url.QueryEscape("http://localhost:5173/callback"), url.QueryEscape(scope), pkceS256(t, verifier))
+	consent := consentPost(t, client, base, authorizeQuery, true)
+	code, _ := redirectParams(t, consent["redirect"])
+	access, _ := tokenRequest(t, client, base, url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"code_verifier": {verifier},
+		"client_id":     {clientID},
+		"redirect_uri":  {"http://localhost:5173/callback"},
+	})
+	return access
+}
+
+// mcpCall sends one JSON-RPC request to /mcp and decodes the reply.
+func mcpCall(t *testing.T, client *http.Client, base, token, method, params string) map[string]any {
+	t.Helper()
+	body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)
+	req, _ := http.NewRequest("POST", base+"/mcp", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("MCP %s: status %d body %s", method, res.StatusCode, b)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("MCP %s: %v body %s", method, err, b)
+	}
+	return out
+}
+
+// toolResult returns (decoded result JSON, iserror) of a tools/call.
+func toolResult(t *testing.T, out map[string]any) (map[string]any, bool) {
+	t.Helper()
+	result, _ := out["result"].(map[string]any)
+	if result == nil {
+		t.Fatalf("no result in %v", out)
+	}
+	isErr, _ := result["isError"].(bool)
+	if isErr {
+		return nil, true
+	}
+	content := result["content"].([]any)
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(content[0].(map[string]any)["text"].(string)), &decoded); err != nil {
+		t.Fatalf("tool result is not JSON: %v", content)
+	}
+	return decoded, false
+}
+
+func TestMCPToolsServeRealMail(t *testing.T) {
+	stack := newStack(t)
+	inbox := stack.IMAP.Mailbox("INBOX")
+	for i := 1; i <= 4; i++ {
+		stack.IMAP.Add(inbox, msg(i, "Please pay invoice "+strconv.Itoa(i)))
+	}
+	targetUID := stack.IMAP.Add(inbox, msg(9, "unread via agent"))
+
+	srv := httptest.NewServer(stack.Handler)
+	defer srv.Close()
+	client, cookies := signIn(t, srv)
+
+	// Accounts are managed from the web UI only; an agent starts from the
+	// account an existing setup provides.
+	_, created := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{
+		"imapHost": stack.IMAP.Host(), "imapPort": stack.IMAP.Port(), "tlsMode": "TLS_MODE_NONE",
+		"username": imaptest.Username, "password": imapPassword,
+	})
+	acctID := str(nested(created, "account"), "id")
+	_, _ = call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":sync", map[string]any{})
+
+	access := mcpAccessToken(t, client, srv.URL, cookies, "read write")
+	mcpCall(t, client, srv.URL, access, "initialize", `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}`)
+
+	// list_mail_accounts
+	out := mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"list_mail_accounts","arguments":{}}`)
+	accounts, isErr := toolResult(t, out)
+	if isErr {
+		t.Fatalf("list_mail_accounts failed: %v", out)
+	}
+	accts := accounts["accounts"].([]any)
+	if len(accts) != 1 {
+		t.Fatalf("accounts = %v", accounts)
+	}
+	if strings.Contains(fmt.Sprint(accts), "password") {
+		t.Fatalf("MCP leaked a password field: %v", accts)
+	}
+
+	// trigger_mail_sync (write scope) → list_mail_folders → list_mail_messages
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"trigger_mail_sync","arguments":{"id":%q}}`, acctID))
+	if _, isErr := toolResult(t, out); isErr {
+		t.Fatalf("trigger_mail_sync failed: %v", out)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"list_mail_folders","arguments":{"accountId":%q}}`, acctID))
+	folders, isErr := toolResult(t, out)
+	if isErr {
+		t.Fatalf("list_mail_folders failed: %v", out)
+	}
+	var folderID string
+	for _, f := range folders["folders"].([]any) {
+		if m := f.(map[string]any); m["kind"] == "MAIL_FOLDER_KIND_INBOX" {
+			folderID = m["id"].(string)
+		}
+	}
+	if folderID == "" {
+		t.Fatalf("no inbox in %v", folders)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"list_mail_messages","arguments":{"folderId":%q,"pageSize":2}}`, folderID))
+	page, isErr := toolResult(t, out)
+	if isErr || len(page["messages"].([]any)) != 2 || page["nextPageToken"] == "" {
+		t.Fatalf("list_mail_messages: isErr=%v %v", isErr, page)
+	}
+	first := page["messages"].([]any)[0].(map[string]any)
+	if str(first, "bodyText") != "" {
+		t.Fatalf("list tool returned a body: %v", first)
+	}
+
+	// search_mail_messages → get_mail_message → mark_mail_message_read
+	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"search_mail_messages","arguments":{"query":"invoice 2"}}`)
+	hits, isErr := toolResult(t, out)
+	if isErr || len(hits["messages"].([]any)) != 1 {
+		t.Fatalf("search_mail_messages: isErr=%v %v", isErr, hits)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"get_mail_message","arguments":{"id":%q}}`, hits["messages"].([]any)[0].(map[string]any)["id"]))
+	full, isErr := toolResult(t, out)
+	if isErr || !strings.HasPrefix(str(nested(full, "message"), "bodyText"), "Please pay invoice 2") {
+		t.Fatalf("get_mail_message: isErr=%v %v", isErr, full)
+	}
+	if str(nested(full, "message"), "bodyHtml") != "" {
+		t.Fatalf("get_mail_message returned HTML unasked: %v", full)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"mark_mail_message_read","arguments":{"id":%q}}`, first["id"]))
+	if _, isErr := toolResult(t, out); isErr {
+		t.Fatalf("mark_mail_message_read failed: %v", out)
+	}
+	if !stack.IMAP.HasFlag(inbox, uint32(targetUID), v1imap.SeenFlag) {
+		t.Fatal("mark_mail_message_read did not set \\Seen on the server")
+	}
+
+	// Sending is a tool that always explains itself.
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		`{"name":"send_mail","arguments":{"to":["x@example.com"],"subject":"hi"}}`)
+	if result, _ := out["result"].(map[string]any); result["isError"] != true ||
+		!strings.Contains(result["content"].([]any)[0].(map[string]any)["text"].(string), "Sending is not enabled yet") {
+		t.Fatalf("send_mail should fail with a clear error: %v", out)
+	}
+	// Bad arguments come back as tool errors the model can act on.
+	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"get_mail_message","arguments":{"id":"not-a-number"}}`)
+	if result, _ := out["result"].(map[string]any); result["isError"] != true {
+		t.Fatalf("invalid arguments should be a tool error: %v", out)
+	}
+
+	// A read-only token cannot use write tools.
+	readOnly := mcpAccessToken(t, client, srv.URL, cookies, "read")
+	out = mcpCall(t, client, srv.URL, readOnly, "tools/call", `{"name":"mark_mail_message_read","arguments":{"id":1}}`)
+	if result, _ := out["result"].(map[string]any); result["isError"] != true {
+		t.Fatalf("write tool accepted a read-only token: %v", out)
+	}
+	// An unknown tool is a protocol error.
+	if out := mcpCall(t, client, srv.URL, readOnly, "tools/call", `{"name":"create_mail_account","arguments":{}}`); out["error"] == nil {
+		t.Fatalf("unknown tool should be a JSON-RPC error: %v", out)
+	}
+}
+
+// TestMailAPIDeleteMovesMessageToTrash checks that deleting a message moves
+// it to the account's Trash folder on the mail server, where it stays
+// recoverable, and that an account without a Trash folder explains why it
+// cannot delete.
+func TestMailAPIDeleteMovesMessageToTrash(t *testing.T) {
+	stack := newStack(t)
+	inbox := stack.IMAP.Mailbox("INBOX")
+	stack.IMAP.Add(inbox, msg(1, "Keep this one."))
+	stack.IMAP.Add(inbox, msg(2, "Delete this one."))
+
+	srv := httptest.NewServer(stack.Handler)
+	defer srv.Close()
+	client, cookies := signIn(t, srv)
+	status, created := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{
+		"label": "Test", "imapHost": stack.IMAP.Host(), "imapPort": stack.IMAP.Port(),
+		"tlsMode": "TLS_MODE_NONE", "username": imaptest.Username, "password": imapPassword,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create account: status %d body %v", status, created)
+	}
+	acctID := str(nested(created, "account"), "id")
+	sync := func() {
+		t.Helper()
+		if status, body := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":sync", map[string]any{}); status != http.StatusOK {
+			t.Fatalf("sync: status %d body %v", status, body)
+		}
+	}
+	folderID := func(kind string) string {
+		t.Helper()
+		_, body := call(t, client, srv.URL, cookies, "GET", "/v1/mail/accounts/"+acctID+"/folders", nil)
+		folders, _ := body["folders"].([]any)
+		for _, f := range folders {
+			folder := f.(map[string]any)
+			if str(folder, "kind") == kind {
+				return str(folder, "id")
+			}
+		}
+		return ""
+	}
+	listIDs := func(folder string) []string {
+		t.Helper()
+		_, body := call(t, client, srv.URL, cookies, "GET", "/v1/mail/folders/"+folder+"/messages", nil)
+		var out []string
+		messages, _ := body["messages"].([]any)
+		for _, m := range messages {
+			out = append(out, str(m.(map[string]any), "id"))
+		}
+		return out
+	}
+	sync()
+	inboxID := folderID("MAIL_FOLDER_KIND_INBOX")
+	if inboxID == "" {
+		t.Fatal("inbox folder not listed")
+	}
+	stored := listIDs(inboxID)
+	if len(stored) != 2 {
+		t.Fatalf("stored messages = %v, want 2", stored)
+	}
+	target := stored[0]
+
+	// There is no Trash folder yet, so deleting explains why it cannot.
+	// (The gateway reports a refused precondition as HTTP 400.)
+	if status, body := call(t, client, srv.URL, cookies, "DELETE", "/v1/mail/messages/"+target, nil); status != http.StatusBadRequest {
+		t.Fatalf("delete without a Trash folder: status %d body %v, want 400", status, body)
+	} else if !strings.Contains(str(body, "message"), "Trash") {
+		t.Fatalf("delete without a Trash folder gave %q, want it to mention the missing Trash folder", str(body, "message"))
+	}
+	if n := len(inbox.Messages); n != 2 {
+		t.Fatalf("inbox on the server holds %d messages after a refused delete, want 2", n)
+	}
+
+	// A Trash folder appears on the server and the next sync picks it up.
+	trash := stack.IMAP.Mailbox("Trash")
+	sync()
+	trashID := folderID("MAIL_FOLDER_KIND_TRASH")
+	if trashID == "" {
+		t.Fatal("trash folder not listed after it was created on the server")
+	}
+	if status, body := call(t, client, srv.URL, cookies, "DELETE", "/v1/mail/messages/"+target, nil); status != http.StatusOK {
+		t.Fatalf("delete: status %d body %v", status, body)
+	}
+	if n := len(inbox.Messages); n != 1 {
+		t.Fatalf("inbox on the server holds %d messages after delete, want 1", n)
+	}
+	if n := len(trash.Messages); n != 1 {
+		t.Fatalf("trash on the server holds %d messages after delete, want 1", n)
+	}
+	if got := listIDs(inboxID); len(got) != 1 || got[0] == target {
+		t.Fatalf("stored inbox = %v, want only the other message", got)
+	}
+	if got := listIDs(trashID); len(got) != 1 || got[0] != target {
+		t.Fatalf("stored trash = %v, want the deleted message with its ID %s", got, target)
+	}
+
+	// Deleting it again is refused: it is already in Trash.
+	if status, _ := call(t, client, srv.URL, cookies, "DELETE", "/v1/mail/messages/"+target, nil); status != http.StatusBadRequest {
+		t.Fatalf("deleting a message that is already in Trash gave status %d, want 400", status)
+	}
+}

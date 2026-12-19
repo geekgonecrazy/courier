@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package courier.v1;
+
+import "google/protobuf/timestamp.proto";
+import "mcp/tools/v1/options.proto";
+
+// CalendarAccount is a CalDAV account the server syncs calendars from. The
+// password is stored encrypted and is never returned by the API.
+message CalendarAccount {
+  int64 id = 1;
+  string label = 2;
+  // CalDAV endpoint URL, e.g. https://caldav.icloud.com/ or the
+  // full URL of a calendar home.
+  string url = 3;
+  string username = 4;
+  bool enabled = 5;
+  // End of the last sync attempt, successful or not (absent until the first).
+  google.protobuf.Timestamp last_sync_at = 6;
+  // Error message from the last sync attempt; empty when it succeeded.
+  string last_error = 7;
+  bool syncing = 8;
+  google.protobuf.Timestamp created_at = 9;
+  // How much of the account is stored right now. Both grow while a sync runs.
+  int64 calendar_count = 10;
+  int64 event_count = 11;
+}
+
+// Calendar is one calendar collection (VEVENT resources) in an account.
+message Calendar {
+  int64 id = 1;
+  int64 account_id = 2;
+  // Path of the collection on the server, relative to the account URL.
+  string path = 3;
+  string name = 4;
+  string description = 5;
+  // Color as the server reports it (typically #rrggbb); empty if none.
+  string color = 6;
+  google.protobuf.Timestamp last_sync_at = 7;
+}
+
+// CalendarEvent is one VEVENT from a calendar.
+message CalendarEvent {
+  int64 id = 1;
+  int64 calendar_id = 2;
+  int64 account_id = 3;
+  // The event's UID, stable across edits.
+  string uid = 4;
+  string summary = 5;
+  google.protobuf.Timestamp start_at = 6;
+  google.protobuf.Timestamp end_at = 7;
+  // Time zone names from the DTSTART/DTEND TZID parameters (empty for floating
+  // times and for all-day events).
+  string start_time_zone = 8;
+  string end_time_zone = 9;
+  // All-day events have a date but no time; start_at is midnight UTC on that
+  // date and end_at is midnight UTC on the exclusive end date.
+  bool all_day = 10;
+  string location = 11;
+  string description = 12;
+  // Raw recurrence rule text (RRULE), e.g. "FREQ=WEEKLY;BYDAY=MO,WE".
+  // Empty for non-repeating events.
+  string recurrence_rule = 13;
+  // The event's iCalendar text (untrusted content).
+  string ical = 14;
+  google.protobuf.Timestamp updated_at = 15;
+  // True when this entry is one instance of a repeating event: start_at and
+  // end_at are this instance's times. The stored event itself keeps its first
+  // start time.
+  bool occurrence = 16;
+}
+
+message ListCalendarAccountsRequest {}
+message ListCalendarAccountsResponse {
+  repeated CalendarAccount accounts = 1;
+}
+
+message GetCalendarAccountRequest {
+  int64 id = 1;
+}
+message GetCalendarAccountResponse {
+  CalendarAccount account = 1;
+}
+
+message CreateCalendarAccountRequest {
+  string label = 1;
+  string url = 2;
+  string username = 3;
+  // CalDAV password (for iCloud: an app-specific password). Encrypted at
+  // rest as soon as it reaches the server.
+  string password = 4 [(mcp.tools.v1.field) = {excluded: true}];
+  // Create the account paused: it won't sync until it is enabled. Accounts
+  // are enabled unless this is set.
+  bool disabled = 5;
+}
+message CreateCalendarAccountResponse {
+  CalendarAccount account = 1;
+}
+
+// UpdateCalendarAccountRequest replaces an account's settings. An empty
+// password keeps the stored one.
+message UpdateCalendarAccountRequest {
+  int64 id = 1;
+  string label = 2;
+  string url = 3;
+  string username = 4;
+  string password = 5 [(mcp.tools.v1.field) = {excluded: true}];
+  // A paused account doesn't sync until this is cleared.
+  bool disabled = 6;
+}
+message UpdateCalendarAccountResponse {
+  CalendarAccount account = 1;
+}
+
+message DeleteCalendarAccountRequest {
+  int64 id = 1;
+}
+message DeleteCalendarAccountResponse {}
+
+message TriggerCalendarSyncRequest {
+  int64 id = 1;
+}
+message TriggerCalendarSyncResponse {
+  CalendarAccount account = 1;
+}
+
+message ListCalendarsRequest {
+  int64 account_id = 1;
+}
+message ListCalendarsResponse {
+  repeated Calendar calendars = 1;
+}
+
+// ListCalendarEventsRequest lists events that overlap a time window. When
+// from/to are omitted the window is the last 24 hours through the end of the
+// next 14 days, so today's events are always included.
+message ListCalendarEventsRequest {
+  int64 calendar_id = 1;
+  // Start of the window (inclusive).
+  google.protobuf.Timestamp from = 2;
+  // End of the window (exclusive).
+  google.protobuf.Timestamp to = 3;
+  // Maximum events returned; defaults to 250, capped at 1000.
+  int32 limit = 4;
+}
+message ListCalendarEventsResponse {
+  repeated CalendarEvent events = 1;
+}
+
+message GetCalendarEventRequest {
+  int64 id = 1;
+}
+message GetCalendarEventResponse {
+  CalendarEvent event = 1;
+}

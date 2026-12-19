@@ -1,0 +1,10 @@
+{
+  "mcp": {
+    "servers": {
+      "courier": {
+        "type": "remote",
+        "url": "http://localhost:8080/mcp"
+      }
+    }
+  }
+}
