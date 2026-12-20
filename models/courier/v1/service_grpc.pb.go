@@ -469,24 +469,26 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	MailService_ListMailAccounts_FullMethodName      = "/courier.v1.MailService/ListMailAccounts"
-	MailService_GetMailAccount_FullMethodName        = "/courier.v1.MailService/GetMailAccount"
-	MailService_CreateMailAccount_FullMethodName     = "/courier.v1.MailService/CreateMailAccount"
-	MailService_UpdateMailAccount_FullMethodName     = "/courier.v1.MailService/UpdateMailAccount"
-	MailService_DeleteMailAccount_FullMethodName     = "/courier.v1.MailService/DeleteMailAccount"
-	MailService_TestMailAccount_FullMethodName       = "/courier.v1.MailService/TestMailAccount"
-	MailService_TriggerMailSync_FullMethodName       = "/courier.v1.MailService/TriggerMailSync"
-	MailService_CreateMailFolder_FullMethodName      = "/courier.v1.MailService/CreateMailFolder"
-	MailService_ListMailFolders_FullMethodName       = "/courier.v1.MailService/ListMailFolders"
-	MailService_ListMailMessages_FullMethodName      = "/courier.v1.MailService/ListMailMessages"
-	MailService_GetMailMessage_FullMethodName        = "/courier.v1.MailService/GetMailMessage"
-	MailService_MarkMailMessageRead_FullMethodName   = "/courier.v1.MailService/MarkMailMessageRead"
-	MailService_MarkMailMessageUnread_FullMethodName = "/courier.v1.MailService/MarkMailMessageUnread"
-	MailService_DeleteMailMessage_FullMethodName     = "/courier.v1.MailService/DeleteMailMessage"
-	MailService_MoveMailMessage_FullMethodName       = "/courier.v1.MailService/MoveMailMessage"
-	MailService_MoveMailMessages_FullMethodName      = "/courier.v1.MailService/MoveMailMessages"
-	MailService_SearchMailMessages_FullMethodName    = "/courier.v1.MailService/SearchMailMessages"
-	MailService_SendMail_FullMethodName              = "/courier.v1.MailService/SendMail"
+	MailService_ListMailAccounts_FullMethodName       = "/courier.v1.MailService/ListMailAccounts"
+	MailService_GetMailAccount_FullMethodName         = "/courier.v1.MailService/GetMailAccount"
+	MailService_CreateMailAccount_FullMethodName      = "/courier.v1.MailService/CreateMailAccount"
+	MailService_UpdateMailAccount_FullMethodName      = "/courier.v1.MailService/UpdateMailAccount"
+	MailService_DeleteMailAccount_FullMethodName      = "/courier.v1.MailService/DeleteMailAccount"
+	MailService_TestMailAccount_FullMethodName        = "/courier.v1.MailService/TestMailAccount"
+	MailService_TriggerMailSync_FullMethodName        = "/courier.v1.MailService/TriggerMailSync"
+	MailService_CreateMailFolder_FullMethodName       = "/courier.v1.MailService/CreateMailFolder"
+	MailService_ListMailFolders_FullMethodName        = "/courier.v1.MailService/ListMailFolders"
+	MailService_ListMailMessages_FullMethodName       = "/courier.v1.MailService/ListMailMessages"
+	MailService_GetMailMessage_FullMethodName         = "/courier.v1.MailService/GetMailMessage"
+	MailService_MarkMailMessageRead_FullMethodName    = "/courier.v1.MailService/MarkMailMessageRead"
+	MailService_MarkMailMessageUnread_FullMethodName  = "/courier.v1.MailService/MarkMailMessageUnread"
+	MailService_DeleteMailMessage_FullMethodName      = "/courier.v1.MailService/DeleteMailMessage"
+	MailService_MoveMailMessage_FullMethodName        = "/courier.v1.MailService/MoveMailMessage"
+	MailService_MoveMailMessages_FullMethodName       = "/courier.v1.MailService/MoveMailMessages"
+	MailService_SearchMailMessages_FullMethodName     = "/courier.v1.MailService/SearchMailMessages"
+	MailService_UnsubscribeMailMessage_FullMethodName = "/courier.v1.MailService/UnsubscribeMailMessage"
+	MailService_ListMailUnsubscribes_FullMethodName   = "/courier.v1.MailService/ListMailUnsubscribes"
+	MailService_SendMail_FullMethodName               = "/courier.v1.MailService/SendMail"
 )
 
 // MailServiceClient is the client API for MailService service.
@@ -521,6 +523,12 @@ type MailServiceClient interface {
 	// MoveMailMessage for agents filing a list of messages at once.
 	MoveMailMessages(ctx context.Context, in *MoveMailMessagesRequest, opts ...grpc.CallOption) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(ctx context.Context, in *SearchMailMessagesRequest, opts ...grpc.CallOption) (*SearchMailMessagesResponse, error)
+	// Unsubscribing causes an external request (and for mailto: an outgoing
+	// email), so like sending it is only available from the web UI, never MCP.
+	UnsubscribeMailMessage(ctx context.Context, in *UnsubscribeMailMessageRequest, opts ...grpc.CallOption) (*UnsubscribeMailMessageResponse, error)
+	// Lists the user's tracked unsubscribe requests (successful and failed) with
+	// their source sender/list and outcome. Read-only.
+	ListMailUnsubscribes(ctx context.Context, in *ListMailUnsubscribesRequest, opts ...grpc.CallOption) (*ListMailUnsubscribesResponse, error)
 	// Sending is deliberately not an MCP tool: the web UI sends mail, agents
 	// only read and organize it.
 	SendMail(ctx context.Context, in *SendMailRequest, opts ...grpc.CallOption) (*SendMailResponse, error)
@@ -704,6 +712,26 @@ func (c *mailServiceClient) SearchMailMessages(ctx context.Context, in *SearchMa
 	return out, nil
 }
 
+func (c *mailServiceClient) UnsubscribeMailMessage(ctx context.Context, in *UnsubscribeMailMessageRequest, opts ...grpc.CallOption) (*UnsubscribeMailMessageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnsubscribeMailMessageResponse)
+	err := c.cc.Invoke(ctx, MailService_UnsubscribeMailMessage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mailServiceClient) ListMailUnsubscribes(ctx context.Context, in *ListMailUnsubscribesRequest, opts ...grpc.CallOption) (*ListMailUnsubscribesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMailUnsubscribesResponse)
+	err := c.cc.Invoke(ctx, MailService_ListMailUnsubscribes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *mailServiceClient) SendMail(ctx context.Context, in *SendMailRequest, opts ...grpc.CallOption) (*SendMailResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SendMailResponse)
@@ -746,6 +774,12 @@ type MailServiceServer interface {
 	// MoveMailMessage for agents filing a list of messages at once.
 	MoveMailMessages(context.Context, *MoveMailMessagesRequest) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(context.Context, *SearchMailMessagesRequest) (*SearchMailMessagesResponse, error)
+	// Unsubscribing causes an external request (and for mailto: an outgoing
+	// email), so like sending it is only available from the web UI, never MCP.
+	UnsubscribeMailMessage(context.Context, *UnsubscribeMailMessageRequest) (*UnsubscribeMailMessageResponse, error)
+	// Lists the user's tracked unsubscribe requests (successful and failed) with
+	// their source sender/list and outcome. Read-only.
+	ListMailUnsubscribes(context.Context, *ListMailUnsubscribesRequest) (*ListMailUnsubscribesResponse, error)
 	// Sending is deliberately not an MCP tool: the web UI sends mail, agents
 	// only read and organize it.
 	SendMail(context.Context, *SendMailRequest) (*SendMailResponse, error)
@@ -808,6 +842,12 @@ func (UnimplementedMailServiceServer) MoveMailMessages(context.Context, *MoveMai
 }
 func (UnimplementedMailServiceServer) SearchMailMessages(context.Context, *SearchMailMessagesRequest) (*SearchMailMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SearchMailMessages not implemented")
+}
+func (UnimplementedMailServiceServer) UnsubscribeMailMessage(context.Context, *UnsubscribeMailMessageRequest) (*UnsubscribeMailMessageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnsubscribeMailMessage not implemented")
+}
+func (UnimplementedMailServiceServer) ListMailUnsubscribes(context.Context, *ListMailUnsubscribesRequest) (*ListMailUnsubscribesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMailUnsubscribes not implemented")
 }
 func (UnimplementedMailServiceServer) SendMail(context.Context, *SendMailRequest) (*SendMailResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SendMail not implemented")
@@ -1138,6 +1178,42 @@ func _MailService_SearchMailMessages_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MailService_UnsubscribeMailMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnsubscribeMailMessageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MailServiceServer).UnsubscribeMailMessage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MailService_UnsubscribeMailMessage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MailServiceServer).UnsubscribeMailMessage(ctx, req.(*UnsubscribeMailMessageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MailService_ListMailUnsubscribes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMailUnsubscribesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MailServiceServer).ListMailUnsubscribes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MailService_ListMailUnsubscribes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MailServiceServer).ListMailUnsubscribes(ctx, req.(*ListMailUnsubscribesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MailService_SendMail_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SendMailRequest)
 	if err := dec(in); err != nil {
@@ -1230,6 +1306,14 @@ var MailService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SearchMailMessages",
 			Handler:    _MailService_SearchMailMessages_Handler,
+		},
+		{
+			MethodName: "UnsubscribeMailMessage",
+			Handler:    _MailService_UnsubscribeMailMessage_Handler,
+		},
+		{
+			MethodName: "ListMailUnsubscribes",
+			Handler:    _MailService_ListMailUnsubscribes_Handler,
 		},
 		{
 			MethodName: "SendMail",

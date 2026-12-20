@@ -19,6 +19,39 @@
   let loading = true;
   let viewHtml = false;
 
+  // Unsubscribing acts on the message's List-Unsubscribe header; the action
+  // and its outcome are tracked server-side.
+  let unsubscribing = false;
+  let unsubscribeNote = '';
+  let unsubscribeError = '';
+
+  async function unsubscribe() {
+    if (!message || unsubscribing) return;
+    unsubscribing = true;
+    unsubscribeNote = '';
+    unsubscribeError = '';
+    try {
+      const res = await mail.unsubscribe(message.id);
+      if (res.message) {
+        message = {
+          ...message,
+          unsubscribe: res.message.unsubscribe,
+          hasUnsubscribe: res.message.hasUnsubscribe,
+          afterUnsubscribe: res.message.afterUnsubscribe
+        };
+      }
+      if (res.unsubscribe.status === 'MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED') {
+        unsubscribeNote = `Unsubscribed from ${message.from ? formatAddress(message.from) : 'this sender'}. Future mail from this sender or list will be flagged.`;
+      } else {
+        unsubscribeNote = `Unsubscribe recorded (${res.unsubscribe.error || res.unsubscribe.status}).`;
+      }
+    } catch (e) {
+      unsubscribeError = e instanceof Error ? e.message : 'Could not unsubscribe.';
+    } finally {
+      unsubscribing = false;
+    }
+  }
+
   // Moving the message to another folder of the same account. The move is
   // made on the mail server; afterwards the user returns to the list.
   let moveTo = '';
@@ -97,6 +130,8 @@
     if (accountId) params.set('account', accountId);
     if (folderId) params.set('folder', folderId);
     if (query) params.set('q', query);
+    if ($page.url.searchParams.get('unsub') === '1') params.set('unsub', '1');
+    if ($page.url.searchParams.get('after') === '1') params.set('after', '1');
     const qs = params.toString();
     return `/mail${qs ? `?${qs}` : ''}`;
   })();
@@ -111,6 +146,8 @@
     loading = true;
     error = '';
     markError = '';
+    unsubscribeNote = '';
+    unsubscribeError = '';
     message = null;
     viewHtml = false;
     try {
@@ -160,6 +197,18 @@
     <span class="grow ellipsis muted" style="font-size: 0.9rem;">
       {message.subject || '(no subject)'}
     </span>
+    {#if message.hasUnsubscribe}
+      <button
+        class="btn compact"
+        class:primary={message.unsubscribe?.oneClick}
+        disabled={unsubscribing}
+        on:click={unsubscribe}
+        title={message.unsubscribe?.oneClick ? 'Unsubscribe using one-click (RFC 8058)' : 'Unsubscribe from this sender'}
+      >
+        <Icon name="unsubscribe" size={15} />
+        {unsubscribing ? 'Unsubscribing…' : 'Unsubscribe'}
+      </button>
+    {/if}
     <button
       class="btn icon ghost compact"
       title={message.seen ? 'Mark as unread' : 'Mark as read'}
@@ -202,6 +251,21 @@
   </div>
 
   <article class="read-body" in:fade={{ duration: 120 }}>
+    {#if message.afterUnsubscribe}
+      <div class="unsubscribe-warning" role="status">
+        <Icon name="alert" size={18} />
+        <div>
+          <strong>Received after you unsubscribed.</strong>
+          <span>This message arrived after your unsubscribe request for this sender or mailing list.</span>
+        </div>
+      </div>
+    {/if}
+    {#if unsubscribeNote}
+      <p class="notice" style="margin-bottom: 1rem;">{unsubscribeNote}</p>
+    {/if}
+    {#if unsubscribeError}
+      <p class="error" style="margin-bottom: 1rem;">{unsubscribeError}</p>
+    {/if}
     {#if markError}
       <p class="notice" style="margin-bottom: 1rem;">The message could not be marked as read on the server: {markError}</p>
     {/if}
@@ -225,6 +289,14 @@
         <span class="label">Date</span>
         <span class="value">{formatFullDate(message.sentAt ?? message.internalAt)}</span>
       </div>
+      {#if message.hasUnsubscribe}
+        <div class="meta-row">
+          <span class="label">List</span>
+          <span class="value">
+            Unsubscribe available{message.unsubscribe?.oneClick ? ' (one-click)' : ''}{message.unsubscribe?.listId ? ` · ${message.unsubscribe.listId}` : ''}
+          </span>
+        </div>
+      {/if}
       {#if message.attachments.length > 0}
         <div class="meta-row" style="align-items: flex-start;">
           <span class="label">Files</span>

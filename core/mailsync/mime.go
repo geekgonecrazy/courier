@@ -13,6 +13,7 @@ import (
 	"github.com/emersion/go-message"
 	"github.com/emersion/go-message/mail"
 
+	"github.com/geekgonecrazy/courier/core/unsub"
 	"github.com/geekgonecrazy/courier/store"
 )
 
@@ -79,10 +80,28 @@ func parseMessage(raw []byte, flags []string, internalDate time.Time) *store.Mai
 		m.SentAt = &d
 	}
 	m.Participants = participantsLine(m.From, m.To, m.Cc)
+	m.Unsubscribe = unsubscribeFromHeader(e.Header)
 
 	readBodies(e, m)
 	m.Preview = preview(m.BodyText)
 	return m
+}
+
+// unsubscribeFromHeader reads the List-Unsubscribe, List-Unsubscribe-Post and
+// List-ID headers from a parsed message header.
+func unsubscribeFromHeader(h message.Header) store.MailUnsubscribeInfo {
+	return unsub.ParseHeaders(h.Values("List-Unsubscribe"), h.Values("List-Unsubscribe-Post"), h.Values("List-ID"))
+}
+
+// parseUnsubscribeHeaders parses only the headers of a raw message for the
+// list-unsubscribe metadata. Used when backfilling messages stored before the
+// feature existed.
+func parseUnsubscribeHeaders(raw []byte) store.MailUnsubscribeInfo {
+	e, err := message.Read(bytes.NewReader(raw))
+	if err != nil && e == nil {
+		return store.MailUnsubscribeInfo{}
+	}
+	return unsubscribeFromHeader(e.Header)
 }
 
 // readBodies fills the plain-text and HTML bodies and the attachment list.

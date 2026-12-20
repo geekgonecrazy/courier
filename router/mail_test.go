@@ -58,12 +58,13 @@ const htmlMsg = "From: bob@example.com\r\nTo: rita@example.com\r\nSubject: HTML 
 
 // Stack is the whole app wired as in cmd/server, minus background scheduling.
 type Stack struct {
-	Handler http.Handler
-	St      *sqlite.Store
-	IMAP    *imaptest.Server
-	DAV     *caldavtest.Server
-	DAVURL  string
-	keys    *auth.KeySet
+	Handler  http.Handler
+	St       *sqlite.Store
+	IMAP     *imaptest.Server
+	DAV      *caldavtest.Server
+	DAVURL   string
+	keys     *auth.KeySet
+	MailCtrl *controllers.MailController
 }
 
 func newStack(t *testing.T) *Stack {
@@ -113,7 +114,7 @@ func newStackWithMail(t *testing.T, mailCfg config.MailConfig) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Stack{Handler: handler, St: st, IMAP: imap, DAV: dav, DAVURL: davURL, keys: keys}
+	return &Stack{Handler: handler, St: st, IMAP: imap, DAV: dav, DAVURL: davURL, keys: keys, MailCtrl: mailCtrl}
 }
 
 // call performs an authenticated JSON request and decodes the JSON reply.

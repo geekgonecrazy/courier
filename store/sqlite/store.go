@@ -106,6 +106,9 @@ func (s *Store) OAuthCodes() store.OAuthCodeStore       { return &oauthCodeStore
 func (s *Store) MailAccounts() store.MailAccountStore   { return &mailAccountStore{db: s.db} }
 func (s *Store) MailFolders() store.MailFolderStore     { return &mailFolderStore{db: s.db} }
 func (s *Store) MailMessages() store.MailMessageStore   { return &mailMessageStore{db: s.db} }
+func (s *Store) MailUnsubscribes() store.MailUnsubscribeStore {
+	return &mailUnsubscribeStore{db: s.db}
+}
 func (s *Store) CalendarAccounts() store.CalendarAccountStore {
 	return &calendarAccountStore{db: s.db}
 }

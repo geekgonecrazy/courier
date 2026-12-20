@@ -30,6 +30,7 @@
     | 'clock'
     | 'globe'
     | 'link'
+    | 'unsubscribe'
     | 'x';
   export let size: number = 24;
   // Extra classes (e.g. a spin animation while syncing).
@@ -151,5 +152,9 @@
 {:else if name === 'link'}
   <svg viewBox="0 0 24 24" width={size} height={size} class={cls} {...stroke} aria-hidden="true">
     <path d="M10 14a5 5 0 0 0 7 0l2.3-2.3a5 5 0 0 0-7-7L11 6"/><path d="M14 10a5 5 0 0 0-7 0L4.7 12.3a5 5 0 0 0 7 7L13 18"/>
+  </svg>
+{:else if name === 'unsubscribe'}
+  <svg viewBox="0 0 24 24" width={size} height={size} class={cls} {...stroke} aria-hidden="true">
+    <path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8"/><path d="m3.5 7 8.5 6 8.5-6"/><path d="m16 16 5 5m0-5-5 5"/>
   </svg>
 {/if}

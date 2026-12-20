@@ -152,3 +152,36 @@ func truncate(s string, n int) string {
 	}
 	return s[:n] + "…"
 }
+
+func TestParseMessageUnsubscribeHeaders(t *testing.T) {
+	raw := "From: News <news@example.com>\r\n" +
+		"To: rita@example.com\r\n" +
+		"Subject: Weekly news\r\n" +
+		"List-ID: Example News <News.Example.com>\r\n" +
+		"List-Unsubscribe: <mailto:unsub@example.com?subject=unsubscribe>,\r\n" +
+		" <https://example.com/unsub?token=abc>\r\n" +
+		"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n" +
+		"Content-Type: text/plain\r\n\r\n" +
+		"Hello\r\n"
+	m := parseMessage([]byte(raw), nil, time.Now())
+	if !m.Unsubscribe.HasUnsubscribe() || !m.Unsubscribe.OneClick || m.Unsubscribe.ListID != "news.example.com" {
+		t.Fatalf("unsubscribe info = %+v", m.Unsubscribe)
+	}
+	if len(m.Unsubscribe.URIs) != 2 || m.Unsubscribe.URIs[1] != "https://example.com/unsub?token=abc" {
+		t.Fatalf("unsubscribe uris = %v", m.Unsubscribe.URIs)
+	}
+	if m.AfterUnsubscribe {
+		t.Fatal("new message flagged as after unsubscribe")
+	}
+
+	// Plain mail has none of it.
+	plain := parseMessage([]byte("From: a@b.c\r\nSubject: hi\r\n\r\nbody\r\n"), nil, time.Now())
+	if plain.Unsubscribe.HasUnsubscribe() || plain.Unsubscribe.ListID != "" || plain.Unsubscribe.OneClick {
+		t.Fatalf("plain message unsubscribe = %+v", plain.Unsubscribe)
+	}
+
+	// Backfill only needs headers and reaches the same result.
+	if got := parseUnsubscribeHeaders([]byte(raw)); got.OneClick != m.Unsubscribe.OneClick || len(got.URIs) != 2 || got.ListID != m.Unsubscribe.ListID {
+		t.Fatalf("parseUnsubscribeHeaders = %+v, want %+v", got, m.Unsubscribe)
+	}
+}

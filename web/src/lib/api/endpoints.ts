@@ -8,6 +8,7 @@ import type {
   MailFolder,
   MailMessage,
   MailMessageSummary,
+  MailUnsubscribeRecord,
   TlsMode,
   User
 } from './types';
@@ -77,9 +78,18 @@ export const mail = {
   folders: (accountId: string) =>
     api<{ folders?: MailFolder[] }>(`/v1/mail/accounts/${accountId}/folders`),
 
-  list: (params: { folderId: string; unreadOnly?: boolean; pageSize?: number; pageToken?: string }) => {
+  list: (params: {
+    folderId: string;
+    unreadOnly?: boolean;
+    unsubscribableOnly?: boolean;
+    afterUnsubscribeOnly?: boolean;
+    pageSize?: number;
+    pageToken?: string;
+  }) => {
     const q = new URLSearchParams();
     if (params.unreadOnly) q.set('unreadOnly', 'true');
+    if (params.unsubscribableOnly) q.set('unsubscribableOnly', 'true');
+    if (params.afterUnsubscribeOnly) q.set('afterUnsubscribeOnly', 'true');
     if (params.pageSize !== undefined) q.set('pageSize', String(params.pageSize));
     if (params.pageToken) q.set('pageToken', params.pageToken);
     const qs = q.toString();
@@ -123,15 +133,35 @@ export const mail = {
     attachments?: { filename: string; contentType: string; content: string }[];
   }) => api<{}>('/v1/mail/send', { method: 'POST', body: input }),
 
-  search: (params: { query: string; accountId?: string; limit?: number; offset?: number }) => {
-    const q = new URLSearchParams({ query: params.query });
+  search: (params: {
+    query?: string;
+    accountId?: string;
+    limit?: number;
+    offset?: number;
+    unsubscribableOnly?: boolean;
+    afterUnsubscribeOnly?: boolean;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.query) q.set('query', params.query);
     if (params.accountId) q.set('accountId', params.accountId);
     if (params.limit !== undefined) q.set('limit', String(params.limit));
     if (params.offset !== undefined) q.set('offset', String(params.offset));
+    if (params.unsubscribableOnly) q.set('unsubscribableOnly', 'true');
+    if (params.afterUnsubscribeOnly) q.set('afterUnsubscribeOnly', 'true');
     return api<{ messages?: MailMessageSummary[]; nextOffset?: number }>(
       `/v1/mail/messages:search?${q.toString()}`
     );
-  }
+  },
+
+  // Carry out the List-Unsubscribe action on a message (web UI only).
+  unsubscribe: (id: string) =>
+    api<{ unsubscribe: MailUnsubscribeRecord; message?: MailMessageSummary }>(
+      `/v1/mail/messages/${id}:unsubscribe`,
+      { method: 'POST', body: {} }
+    ),
+
+  // All tracked unsubscribe requests, including failed ones.
+  unsubscribes: () => api<{ unsubscribes?: MailUnsubscribeRecord[] }>('/v1/mail/unsubscribes')
 };
 
 // --- Calendar accounts ---

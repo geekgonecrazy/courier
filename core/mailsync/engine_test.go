@@ -923,3 +923,53 @@ func TestMarkUnreadClearsSeenOnServerAndLocally(t *testing.T) {
 		}
 	}
 }
+
+// TestUnsubscribeMetadataBackfill covers messages stored before unsubscribe
+// detection existed: their raw headers are scanned on the next sync, restoring
+// their metadata and post-unsubscribe flag.
+func TestUnsubscribeMetadataBackfill(t *testing.T) {
+	h := newHarness(t, smallConfig())
+	inbox := h.ts.Mailbox("INBOX")
+	h.ts.Add(inbox, "From: News <news@example.com>\r\n"+
+		"To: user@example.com\r\n"+
+		"Subject: Old newsletter\r\n"+
+		"List-ID: Example News <news.example.com>\r\n"+
+		"List-Unsubscribe: <https://example.com/u?token=1>\r\n"+
+		"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"+
+		"Content-Type: text/plain\r\n\r\nOld body\r\n")
+	h.sync(t)
+	folder := h.folderByName(t, "INBOX")
+	msg := h.list(t, folder.ID)[0]
+	if !msg.Unsubscribe.HasUnsubscribe() || !msg.Unsubscribe.OneClick || msg.AfterUnsubscribe {
+		t.Fatalf("initial metadata = %+v", msg.Unsubscribe)
+	}
+
+	// Simulate a row from before the metadata table existed: it has no
+	// unsubscribe metadata row yet, so the next sync must scan its headers.
+	if _, err := h.st.DB().Exec(`DELETE FROM mail_message_unsubscribe WHERE message_id = ?`, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A successful unsubscribe from the same list, requested before this
+	// message arrived, should be recognized when the row is scanned.
+	rec := &store.MailUnsubscribeRecord{
+		UserID: h.user, SourceAccountID: h.acct, SourceMessageID: msg.ID,
+		ListID: "news.example.com", SenderEmail: "news@example.com",
+		Method: "one_click", Target: "https://example.com/u?token=1", Status: "succeeded",
+		RequestedAt: msg.InternalAt.Add(-time.Minute),
+	}
+	if _, err := h.st.MailUnsubscribes().Create(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
+
+	h.sync(t)
+	got, err := h.st.MailMessages().Get(context.Background(), h.user, msg.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Unsubscribe.HasUnsubscribe() || !got.Unsubscribe.OneClick || got.Unsubscribe.ListID != "news.example.com" {
+		t.Fatalf("backfilled unsubscribe metadata = %+v", got.Unsubscribe)
+	}
+	if !got.AfterUnsubscribe {
+		t.Fatal("backfilled message was not flagged as arriving after the unsubscribe")
+	}
+}

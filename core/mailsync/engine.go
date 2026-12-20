@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -93,6 +94,9 @@ type Engine struct {
 	// Tokens supplies the access tokens of accounts that sign in with Google
 	// (store.AuthTypeGoogle). Nil: such accounts cannot connect.
 	Tokens google.TokenSource
+	// backfillMu keeps the startup header scan and a sync pass from scanning
+	// the same backlog at once.
+	backfillMu sync.Mutex
 }
 
 // NewEngine builds an engine and its connection pool.
@@ -137,6 +141,13 @@ func (e *Engine) Sync(ctx context.Context, accountID int64) (*SyncResult, error)
 
 	res := &SyncResult{}
 	syncErr := e.sync(ctx, acct, dial, res)
+	if syncErr == nil && ctx.Err() == nil && e.backfillMu.TryLock() {
+		// Messages stored before unsubscribe detection existed have not had
+		// their headers scanned yet; make progress on them while we are here.
+		// The startup scan may already be working through them.
+		e.scanUnsubscribeMetadata(ctx, acct, 200)
+		e.backfillMu.Unlock()
+	}
 	res.Duration = e.Now().Sub(start)
 
 	errMsg := ""
@@ -219,7 +230,7 @@ func (e *Engine) sync(ctx context.Context, acct *store.MailAccount, dial func(co
 
 		var errs []error
 		for _, f := range folders {
-			fr, err := e.syncFolder(ctx, c, accountID, f, condstore)
+			fr, err := e.syncFolder(ctx, c, acct, f, condstore)
 			if fr != nil {
 				res.Folders++
 				res.NewMessages += fr.newMessages
@@ -254,7 +265,7 @@ type folderResult struct {
 // syncFolder brings one folder up to date with the server. See the package
 // comment for the algorithm. The returned result counts work done before an
 // error, if any.
-func (e *Engine) syncFolder(ctx context.Context, c Conn, accountID int64, f *store.MailFolder, condstore bool) (*folderResult, error) {
+func (e *Engine) syncFolder(ctx context.Context, c Conn, acct *store.MailAccount, f *store.MailFolder, condstore bool) (*folderResult, error) {
 	res := &folderResult{}
 
 	st, err := c.Select(ctx, f.Name, condstore)
@@ -323,7 +334,7 @@ func (e *Engine) syncFolder(ctx context.Context, c Conn, accountID int64, f *sto
 	}
 
 	if len(newUIDs) > 0 {
-		n, err := e.fetchAndStore(ctx, c, accountID, f, validity, newUIDs)
+		n, err := e.fetchAndStore(ctx, c, acct, f, validity, newUIDs)
 		res.newMessages = n
 		if err != nil {
 			return res, err
@@ -406,7 +417,7 @@ func (e *Engine) syncFolder(ctx context.Context, c Conn, accountID int64, f *sto
 		if len(unfetched) > e.Cfg.BackfillPage {
 			page = unfetched[len(unfetched)-e.Cfg.BackfillPage:]
 		}
-		n, err := e.fetchAndStore(ctx, c, accountID, f, validity, page)
+		n, err := e.fetchAndStore(ctx, c, acct, f, validity, page)
 		res.backfilled = n
 		res.backlog -= n
 		if err != nil {
@@ -427,7 +438,7 @@ func (e *Engine) syncFolder(ctx context.Context, c Conn, accountID int64, f *sto
 
 // fetchAndStore downloads the given UIDs in chunks and stores each parsed
 // message. It returns how many were stored before an error, if any.
-func (e *Engine) fetchAndStore(ctx context.Context, c Conn, accountID int64, f *store.MailFolder,
+func (e *Engine) fetchAndStore(ctx context.Context, c Conn, acct *store.MailAccount, f *store.MailFolder,
 	validity uint32, uids []uint32) (int, error) {
 	n := 0
 	for i := 0; i < len(uids); i += e.Cfg.FetchChunk {
@@ -441,11 +452,21 @@ func (e *Engine) fetchAndStore(ctx context.Context, c Conn, accountID int64, f *
 		}
 		for _, fm := range msgs {
 			m := parseMessage(fm.Raw, fm.Flags, fm.InternalDate)
-			m.AccountID = accountID
+			m.AccountID = acct.ID
 			m.FolderID = f.ID
 			m.UIDValidity = validity
 			m.UID = fm.UID
 			m.Present = true
+			sender := ""
+			if m.From != nil {
+				sender = m.From.Email
+			}
+			after, err := e.Store.MailUnsubscribes().MatchesAfterUnsubscribe(ctx, acct.UserID,
+				m.Unsubscribe.ListID, sender, m.InternalAt)
+			if err != nil {
+				return n, err
+			}
+			m.AfterUnsubscribe = after
 			if err := e.Store.MailMessages().Upsert(ctx, m); err != nil {
 				return n, err
 			}
@@ -453,6 +474,82 @@ func (e *Engine) fetchAndStore(ctx context.Context, c Conn, accountID int64, f *
 		}
 	}
 	return n, nil
+}
+
+// BackfillUnsubscribeMetadata scans all not-yet-scanned stored messages of an
+// account (normally only rows that predate unsubscribe detection), recording
+// their unsubscribe metadata and post-unsubscribe flags. It returns how many
+// messages were scanned. The server runs this on startup in the background so
+// existing mail becomes searchable for unsubscribe headers without waiting for
+// ordinary sync passes.
+func (e *Engine) BackfillUnsubscribeMetadata(ctx context.Context, accountID int64) (int, error) {
+	acct, err := e.Store.MailAccounts().GetForSync(ctx, accountID)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrAccountNotFound, err)
+	}
+	e.backfillMu.Lock()
+	defer e.backfillMu.Unlock()
+	return e.scanUnsubscribeMetadata(ctx, acct, 0), nil
+}
+
+// scanUnsubscribeMetadata scans stored raw headers in batches, storing each
+// batch's unsubscribe metadata and post-unsubscribe flag in one transaction. A
+// limit of 0 scans the whole backlog. It stops early if the context is
+// cancelled; unscanned rows are picked up again next time. Returns the number
+// of messages scanned.
+func (e *Engine) scanUnsubscribeMetadata(ctx context.Context, acct *store.MailAccount, limit int) int {
+	const batch = 200
+	scanned := 0
+	for {
+		if ctx.Err() != nil {
+			return scanned
+		}
+		want := batch
+		if limit > 0 {
+			remaining := limit - scanned
+			if remaining <= 0 {
+				return scanned
+			}
+			if remaining < want {
+				want = remaining
+			}
+		}
+		items, err := e.Store.MailMessages().ListUnsubscribeBacklog(ctx, acct.ID, want)
+		if err != nil {
+			e.Logger.Warn("could not list mail for unsubscribe scan", "account_id", acct.ID, "err", err)
+			return scanned
+		}
+		if len(items) == 0 {
+			return scanned
+		}
+		updates := make([]store.UnsubscribeMetadataUpdate, 0, len(items))
+		for _, item := range items {
+			if ctx.Err() != nil {
+				return scanned
+			}
+			info := parseUnsubscribeHeaders(item.Raw)
+			after, err := e.Store.MailUnsubscribes().MatchesAfterUnsubscribe(ctx, acct.UserID,
+				info.ListID, item.FromEmail, item.InternalAt)
+			if err != nil {
+				e.Logger.Warn("could not match unsubscribe metadata", "account_id", acct.ID, "err", err)
+				return scanned
+			}
+			updates = append(updates, store.UnsubscribeMetadataUpdate{
+				ID: item.ID, FromEmail: item.FromEmail, Info: info, AfterUnsubscribe: after,
+			})
+		}
+		if err := e.Store.MailMessages().SetUnsubscribeMetadata(ctx, updates); err != nil {
+			e.Logger.Warn("could not store unsubscribe metadata", "account_id", acct.ID, "err", err)
+			return scanned
+		}
+		scanned += len(items)
+		if len(items) < want {
+			return scanned
+		}
+		if limit > 0 && scanned >= limit {
+			return scanned
+		}
+	}
 }
 
 // MarkRead sets \Seen on the server and then locally. The server comes

@@ -29,6 +29,7 @@ type Store interface {
 	MailAccounts() MailAccountStore
 	MailFolders() MailFolderStore
 	MailMessages() MailMessageStore
+	MailUnsubscribes() MailUnsubscribeStore
 	CalendarAccounts() CalendarAccountStore
 	Calendars() CalendarStore
 	CalendarEvents() CalendarEventStore
@@ -302,6 +303,25 @@ type MailAttachment struct {
 	ContentID   string `json:"contentId,omitempty"`
 }
 
+// MailUnsubscribeInfo is the unsubscribe metadata parsed from a message's
+// List-Unsubscribe, List-Unsubscribe-Post and List-ID headers.
+type MailUnsubscribeInfo struct {
+	// URIs are the valid unsubscribe targets (http, https or mailto) advertised
+	// by List-Unsubscribe.
+	URIs []string `json:"uris,omitempty"`
+	// OneClick is true when List-Unsubscribe-Post offers RFC 8058 one-click
+	// unsubscribe (List-Unsubscribe=One-Click) and an HTTPS URI is available.
+	OneClick bool `json:"oneClick,omitempty"`
+	// ListID is the normalized identifier from the List-ID header (lowercased,
+	// without angle brackets or display name), used to recognize the same list
+	// across messages.
+	ListID string `json:"listId,omitempty"`
+}
+
+// HasUnsubscribe reports whether the message offers at least one usable
+// unsubscribe URI.
+func (i MailUnsubscribeInfo) HasUnsubscribe() bool { return len(i.URIs) > 0 }
+
 // MailMessage is one synced message. Body/HTML/raw are only populated by the
 // methods that need them (Upsert, Get); list and search results leave them
 // empty.
@@ -326,21 +346,28 @@ type MailMessage struct {
 	Answered     bool
 	Attachments  []MailAttachment
 	Preview      string
-	BodyText     string
-	BodyHTML     string
-	Raw          []byte
-	SHA256       string
-	Present      bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Unsubscribe is the message's List-Unsubscribe metadata (may carry only a
+	// List-ID); AfterUnsubscribe is set when the message arrived after the
+	// user unsubscribed from the same list or sender.
+	Unsubscribe      MailUnsubscribeInfo
+	AfterUnsubscribe bool
+	BodyText         string
+	BodyHTML         string
+	Raw              []byte
+	SHA256           string
+	Present          bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // MessageListFilter selects a page of a folder's messages.
 type MessageListFilter struct {
-	FolderID   int64
-	UnreadOnly bool
-	Limit      int32
-	Offset     int32
+	FolderID             int64
+	UnreadOnly           bool
+	UnsubscribableOnly   bool
+	AfterUnsubscribeOnly bool
+	Limit                int32
+	Offset               int32
 }
 
 // MessageSearchFilter selects messages for full-text and sender/recipient
@@ -361,10 +388,32 @@ type MessageSearchFilter struct {
 	// ExcludeFolderIDs leaves messages in these folders out of the results.
 	ExcludeFolderIDs []int64
 	AccountID        int64
+	// UnsubscribableOnly limits results to messages offering an unsubscribe
+	// action; AfterUnsubscribeOnly limits them to messages received after the
+	// user unsubscribed from their sender or list.
+	UnsubscribableOnly   bool
+	AfterUnsubscribeOnly bool
 	// Limit is the page size (0 defaults to 50); Offset how many of the
 	// newest matches to skip.
 	Limit  int32
 	Offset int32
+}
+
+// UnsubscribeBacklogItem is one stored message whose raw headers have not yet
+// been scanned for unsubscribe metadata (rows that predate the feature).
+type UnsubscribeBacklogItem struct {
+	ID         int64
+	FromEmail  string
+	InternalAt time.Time
+	Raw        []byte
+}
+
+// UnsubscribeMetadataUpdate is scanned unsubscribe metadata for one message.
+type UnsubscribeMetadataUpdate struct {
+	ID               int64
+	FromEmail        string
+	Info             MailUnsubscribeInfo
+	AfterUnsubscribe bool
 }
 
 type MailMessageStore interface {
@@ -404,6 +453,12 @@ type MailMessageStore interface {
 	// concurrent sync already stored for the same message in the destination
 	// is removed in its place.
 	Relocate(ctx context.Context, id, folderID int64, uidValidity, uid uint32) error
+	// ListUnsubscribeBacklog returns up to limit present messages of an account
+	// whose raw headers have not been scanned for unsubscribe metadata.
+	ListUnsubscribeBacklog(ctx context.Context, accountID int64, limit int) ([]UnsubscribeBacklogItem, error)
+	// SetUnsubscribeMetadata stores scanned unsubscribe metadata for a batch
+	// of messages in one transaction.
+	SetUnsubscribeMetadata(ctx context.Context, updates []UnsubscribeMetadataUpdate) error
 }
 
 // MessageFlags is the flag state of one message.
@@ -412,6 +467,45 @@ type MessageFlags struct {
 	Flagged  bool
 	Draft    bool
 	Answered bool
+}
+
+// --- Unsubscribe tracking ---
+
+// MailUnsubscribeRecord is one unsubscribe request the user made from a
+// message, kept as history even if the source message or account is deleted.
+type MailUnsubscribeRecord struct {
+	ID              int64
+	UserID          int64
+	SourceAccountID int64 // 0 when the account was deleted
+	SourceMessageID int64 // 0 when the message was deleted
+	ListID          string
+	SenderEmail     string
+	SenderName      string
+	Subject         string
+	Method          string // one_click | http | mailto
+	Target          string
+	Status          string // pending | succeeded | failed
+	Error           string
+	RequestedAt     time.Time
+	CompletedAt     *time.Time
+}
+
+type MailUnsubscribeStore interface {
+	// List returns the user's unsubscribe records, newest request first.
+	List(ctx context.Context, userID int64) ([]*MailUnsubscribeRecord, error)
+	// Create records a pending unsubscribe request and fills its ID.
+	Create(ctx context.Context, r *MailUnsubscribeRecord) (int64, error)
+	// Complete records the outcome of a request and returns the stored record.
+	Complete(ctx context.Context, userID, id int64, status, errMsg string, at time.Time) (*MailUnsubscribeRecord, error)
+	// MatchesAfterUnsubscribe reports whether the user has a successful
+	// unsubscribe matching the message's list (by List-ID when both carry
+	// one, otherwise by sender address) whose request predates arrival.
+	MatchesAfterUnsubscribe(ctx context.Context, userID int64, listID, senderEmail string, arrival time.Time) (bool, error)
+	// MarkMessagesAfterUnsubscribe flags already-stored messages matching the
+	// unsubscribe that arrived after the request, skipping excludeMessageID
+	// (the message the user unsubscribed from). It returns how many rows
+	// changed.
+	MarkMessagesAfterUnsubscribe(ctx context.Context, userID int64, listID, senderEmail string, since time.Time, excludeMessageID int64) (int64, error)
 }
 
 // --- Calendar accounts ---

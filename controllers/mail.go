@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/mail"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/geekgonecrazy/courier/core/mailsend"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/scheduler"
+	"github.com/geekgonecrazy/courier/core/unsub"
 	courierv1 "github.com/geekgonecrazy/courier/models/courier/v1"
 	"github.com/geekgonecrazy/courier/store"
 	"google.golang.org/grpc/codes"
@@ -35,10 +37,16 @@ type MailController struct {
 	Scheduler *scheduler.Scheduler // runs the periodic syncs; nil disables triggering
 	Cfg       config.MailConfig
 	Now       func() time.Time
+	// HTTPClient performs HTTP(S) unsubscribe requests. Nil uses a safe client
+	// that refuses non-public destinations (tests inject a loopback client).
+	HTTPClient *http.Client
 }
 
 func NewMailController(st store.Store, engine *mailsync.Engine, sched *scheduler.Scheduler, cfg config.MailConfig) *MailController {
-	return &MailController{Store: st, Mail: engine, Scheduler: sched, Cfg: cfg, Now: time.Now}
+	return &MailController{
+		Store: st, Mail: engine, Scheduler: sched, Cfg: cfg, Now: time.Now,
+		HTTPClient: unsub.NewHTTPClient(),
+	}
 }
 
 // --- accounts ---
@@ -365,7 +373,9 @@ func (c *MailController) ListMailMessages(ctx context.Context, req *courierv1.Li
 		pageSize = maxPageSize
 	}
 	msgs, next, err := c.Store.MailMessages().List(ctx, uid, store.MessageListFilter{
-		FolderID: req.GetFolderId(), UnreadOnly: req.GetUnreadOnly(), Limit: pageSize, Offset: offset,
+		FolderID: req.GetFolderId(), UnreadOnly: req.GetUnreadOnly(),
+		UnsubscribableOnly: req.GetUnsubscribableOnly(), AfterUnsubscribeOnly: req.GetAfterUnsubscribeOnly(),
+		Limit: pageSize, Offset: offset,
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list messages: %v", err)
@@ -619,8 +629,9 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.GetQuery()) == "" && strings.TrimSpace(req.GetFrom()) == "" && strings.TrimSpace(req.GetTo()) == "" {
-		return nil, status.Error(codes.InvalidArgument, "query, from, or to is required")
+	if strings.TrimSpace(req.GetQuery()) == "" && strings.TrimSpace(req.GetFrom()) == "" && strings.TrimSpace(req.GetTo()) == "" &&
+		!req.GetUnsubscribableOnly() && !req.GetAfterUnsubscribeOnly() {
+		return nil, status.Error(codes.InvalidArgument, "query, from, to, or a filter is required")
 	}
 	// Every folder named must be the user's own; an unknown or someone
 	// else's folder is refused rather than silently matching nothing.
@@ -644,7 +655,8 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	msgs, next, err := c.Store.MailMessages().Search(ctx, uid, store.MessageSearchFilter{
 		Query: req.GetQuery(), From: req.GetFrom(), To: req.GetTo(),
 		FolderIDs: req.GetFolderIds(), ExcludeFolderIDs: req.GetExcludeFolderIds(),
-		AccountID: req.GetAccountId(), Limit: limit, Offset: req.GetOffset(),
+		AccountID: req.GetAccountId(), UnsubscribableOnly: req.GetUnsubscribableOnly(),
+		AfterUnsubscribeOnly: req.GetAfterUnsubscribeOnly(), Limit: limit, Offset: req.GetOffset(),
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "search: %v", err)
@@ -658,6 +670,166 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 		resp.NextOffset = *next
 	}
 	return resp, nil
+}
+
+// --- unsubscribing ---
+
+// statusMessage returns the human-readable message of an error, unwrapping a
+// gRPC status error when present.
+func statusMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	if st, ok := status.FromError(err); ok {
+		return st.Message()
+	}
+	return err.Error()
+}
+
+// UnsubscribeMailMessage carries out the unsubscribe offered by a message's
+// List-Unsubscribe header and records the request as a tracked unsubscribe.
+// It is available from the web UI only, never over MCP: it makes an external
+// request and, for mailto, sends an email.
+func (c *MailController) UnsubscribeMailMessage(ctx context.Context, req *courierv1.UnsubscribeMailMessageRequest) (*courierv1.UnsubscribeMailMessageResponse, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m, err := c.Store.MailMessages().Get(ctx, uid, req.GetId())
+	if err != nil {
+		return nil, mapStoreErr(err, "message")
+	}
+	plan, ok := unsub.Choose(m.Unsubscribe)
+	if !ok {
+		return nil, status.Error(codes.FailedPrecondition, "this message has no usable unsubscribe option")
+	}
+	acct, err := c.Store.MailAccounts().Get(ctx, uid, m.AccountID)
+	if err != nil {
+		return nil, mapStoreErr(err, "mail account")
+	}
+	senderEmail, senderName := "", ""
+	if m.From != nil {
+		senderEmail = m.From.Email
+		senderName = m.From.Name
+	}
+	requestedAt := c.Now().UTC()
+	record := &store.MailUnsubscribeRecord{
+		UserID: uid, SourceAccountID: m.AccountID, SourceMessageID: m.ID,
+		ListID: m.Unsubscribe.ListID, SenderEmail: senderEmail, SenderName: senderName,
+		Subject: m.Subject, Method: plan.Method, Target: plan.Target,
+		Status: "pending", RequestedAt: requestedAt,
+	}
+	if _, err := c.Store.MailUnsubscribes().Create(ctx, record); err != nil {
+		return nil, status.Errorf(codes.Internal, "record unsubscribe: %v", err)
+	}
+
+	actionErr := c.performUnsubscribe(ctx, acct, plan)
+	// Record the outcome even if the caller hung up mid-request.
+	finishCtx := context.WithoutCancel(ctx)
+	if actionErr != nil {
+		errMsg := statusMessage(actionErr)
+		if len(errMsg) > 1000 {
+			errMsg = errMsg[:1000]
+		}
+		_, _ = c.Store.MailUnsubscribes().Complete(finishCtx, uid, record.ID, "failed", errMsg, c.Now().UTC())
+		return nil, status.Errorf(codes.Unavailable, "unsubscribe failed: %s", errMsg)
+	}
+	stored, err := c.Store.MailUnsubscribes().Complete(finishCtx, uid, record.ID, "succeeded", "", c.Now().UTC())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "record unsubscribe outcome: %v", err)
+	}
+	// Mail that arrived after the request may already be stored (for example
+	// from a sync overlapping the request); flag it now. Future mail is
+	// matched as it syncs.
+	if _, err := c.Store.MailUnsubscribes().MarkMessagesAfterUnsubscribe(finishCtx, uid, record.ListID, senderEmail, requestedAt, m.ID); err != nil && c.Mail != nil && c.Mail.Logger != nil {
+		c.Mail.Logger.Warn("could not flag messages after unsubscribe", "unsubscribe_id", record.ID, "err", err)
+	}
+	resp := &courierv1.UnsubscribeMailMessageResponse{Unsubscribe: mailUnsubscribeToProto(stored)}
+	if updated, err := c.Store.MailMessages().Get(finishCtx, uid, m.ID); err == nil {
+		resp.Message = messageSummaryToProto(updated)
+	}
+	return resp, nil
+}
+
+// ListMailUnsubscribes returns the user's tracked unsubscribe requests, newest
+// first. Read-only, so it is also available over MCP.
+func (c *MailController) ListMailUnsubscribes(ctx context.Context, _ *courierv1.ListMailUnsubscribesRequest) (*courierv1.ListMailUnsubscribesResponse, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := c.Store.MailUnsubscribes().List(ctx, uid)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list unsubscribes: %v", err)
+	}
+	out := make([]*courierv1.MailUnsubscribeRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, mailUnsubscribeToProto(r))
+	}
+	return &courierv1.ListMailUnsubscribesResponse{Unsubscribes: out}, nil
+}
+
+// performUnsubscribe executes the chosen unsubscribe plan: an HTTP(S) request
+// for one-click/HTTP plans, or an email from the source account for mailto.
+func (c *MailController) performUnsubscribe(ctx context.Context, acct *store.MailAccount, plan unsub.Plan) error {
+	switch plan.Method {
+	case unsub.MethodOneClick, unsub.MethodHTTP:
+		client := c.HTTPClient
+		if client == nil {
+			client = unsub.NewHTTPClient()
+		}
+		return unsub.PerformHTTP(ctx, client, plan)
+	case unsub.MethodMailto:
+		return c.sendUnsubscribeMailto(ctx, acct, plan.Target)
+	default:
+		return errors.New("unsupported unsubscribe method")
+	}
+}
+
+// sendUnsubscribeMailto sends an unsubscribe email to a mailto: address from
+// the message's account. Sending must be enabled (the same gate as Compose).
+func (c *MailController) sendUnsubscribeMailto(ctx context.Context, acct *store.MailAccount, target string) error {
+	if c.Mail == nil {
+		return errors.New("the mail engine is not configured")
+	}
+	if !c.Cfg.SendingEnabled {
+		return errors.New("sending is not enabled on this server, so mailto unsubscribe cannot be used")
+	}
+	if acct == nil || !acct.Enabled {
+		return errors.New("the mail account is disabled")
+	}
+	mt, err := unsub.ParseMailto(target)
+	if err != nil {
+		return err
+	}
+	cfg, primary, err := c.outgoingConfig(acct)
+	if err != nil {
+		return errors.New(statusMessage(err))
+	}
+	parsed, err := mail.ParseAddress(primary)
+	if err != nil || strings.ContainsAny(parsed.Address, "\r\n") || strings.ContainsAny(parsed.Name, "\r\n") {
+		return errors.New("the mail account's username is not an email address, so it cannot send mail")
+	}
+	from := mail.Address{Name: strings.TrimSpace(acct.DisplayName), Address: parsed.Address}
+	to := make([]mail.Address, 0, len(mt.To))
+	for _, addr := range mt.To {
+		to = append(to, mail.Address{Address: addr})
+	}
+	sent, err := mailsend.Send(ctx, cfg, mailsend.Message{
+		From: from, To: to, Subject: mt.Subject, Text: mt.Body,
+	})
+	if err != nil {
+		if errors.Is(err, google.ErrRevoked) {
+			return errors.New("Google access was revoked; sign in again")
+		}
+		return err
+	}
+	if !acct.AuthType.IsGoogle() {
+		if err := c.Mail.AppendToSent(ctx, acct, sent.Raw); err != nil && c.Mail.Logger != nil {
+			c.Mail.Logger.Warn("could not save unsubscribe email in the Sent folder", "account_id", acct.ID, "err", err)
+		}
+	}
+	return nil
 }
 
 // --- sending ---
@@ -683,6 +855,36 @@ func parseSendAddresses(field string, list []string) ([]mail.Address, error) {
 		out = append(out, *a)
 	}
 	return out, nil
+}
+
+// outgoingConfig builds the SMTP connection configuration and primary sender
+// address for an account, decrypting its password or wiring its Google token
+// source. The plaintext exists only in the returned config.
+func (c *MailController) outgoingConfig(acct *store.MailAccount) (mailsend.Config, string, error) {
+	primary := strings.TrimSpace(acct.Email)
+	if primary == "" {
+		primary = strings.TrimSpace(acct.Username)
+	}
+	settings := mailsend.ResolveSettings(acct.Host, acct.SMTPHost, acct.SMTPPort, acct.SMTPTLSMode)
+	cfg := mailsend.Config{
+		Host: settings.Host, Port: settings.Port, TLS: settings.TLS,
+		Username: acct.Username, ConnectTimeout: c.Cfg.ConnectTimeout,
+	}
+	if acct.AuthType.IsGoogle() {
+		if c.Mail.Tokens == nil {
+			return mailsend.Config{}, "", status.Error(codes.FailedPrecondition, "cannot send from this Google account: this server has no Google token source")
+		}
+		tokens := c.Mail.Tokens
+		cfg.Username = primary
+		cfg.OAuth2 = func(ctx context.Context) (string, error) { return tokens.AccessToken(ctx, acct.PasswordEnc) }
+		return cfg, primary, nil
+	}
+	password, err := c.Mail.Secrets.Decrypt(acct.PasswordEnc)
+	if err != nil {
+		return mailsend.Config{}, "", status.Errorf(codes.Internal, "decrypt password for account %d: %v", acct.ID, err)
+	}
+	cfg.Password = string(password)
+	return cfg, primary, nil
 }
 
 // SendMail sends an email through the SMTP server of the chosen mail
@@ -769,24 +971,9 @@ func (c *MailController) SendMail(ctx context.Context, req *courierv1.SendMailRe
 		})
 	}
 
-	settings := mailsend.ResolveSettings(acct.Host, acct.SMTPHost, acct.SMTPPort, acct.SMTPTLSMode)
-	cfg := mailsend.Config{
-		Host: settings.Host, Port: settings.Port, TLS: settings.TLS,
-		Username: acct.Username, ConnectTimeout: c.Cfg.ConnectTimeout,
-	}
-	if acct.AuthType.IsGoogle() {
-		if c.Mail.Tokens == nil {
-			return nil, status.Error(codes.FailedPrecondition, "cannot send from this Google account: this server has no Google token source")
-		}
-		tokens := c.Mail.Tokens
-		cfg.Username = primary
-		cfg.OAuth2 = func(ctx context.Context) (string, error) { return tokens.AccessToken(ctx, acct.PasswordEnc) }
-	} else {
-		password, err := c.Mail.Secrets.Decrypt(acct.PasswordEnc)
-		if err != nil {
-			return nil, status.Errorf(codes.Internal, "decrypt password for account %d: %v", acct.ID, err)
-		}
-		cfg.Password = string(password)
+	cfg, _, err := c.outgoingConfig(acct)
+	if err != nil {
+		return nil, err
 	}
 
 	sent, err := mailsend.Send(ctx, cfg, mailsend.Message{

@@ -101,6 +101,10 @@ func main() {
 	startJobs(ctx, logger, mailSched, "mail", mailJobIDs(st))
 	startJobs(ctx, logger, calendarSched, "calendar", calendarJobIDs(st))
 	go reapIdleConnections(ctx, mailEngine)
+	// Messages stored before List-Unsubscribe detection existed need their
+	// headers scanned once; do it in the background so old mail becomes
+	// searchable for unsubscribe actions without blocking syncs.
+	go backfillMailUnsubscribes(ctx, logger, mailEngine, st)
 
 	// A Google sign-in that was started but never finished (the browser was
 	// closed, the server restarted) has expired by now; drop it.
@@ -288,6 +292,34 @@ func calendarRunner(engine *calsync.Engine, cfg config.CalendarConfig) scheduler
 			return cfg.PollInterval
 		}
 		return cfg.PollInterval
+	}
+}
+
+// backfillMailUnsubscribes scans stored messages of every enabled mail account
+// that have not yet had their unsubscribe headers examined. Ordinary new mail
+// is scanned as it syncs; this is the one-time catch-up for existing mail.
+func backfillMailUnsubscribes(ctx context.Context, logger *slog.Logger, engine *mailsync.Engine, st store.Store) {
+	accounts, err := st.MailAccounts().ListEnabled(ctx)
+	if err != nil {
+		logger.Warn("could not list accounts for unsubscribe scan", "err", err)
+		return
+	}
+	total := 0
+	for _, acct := range accounts {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := engine.BackfillUnsubscribeMetadata(ctx, acct.ID)
+		if err != nil {
+			if ctx.Err() == nil {
+				logger.Warn("could not scan mail for unsubscribe headers", "account_id", acct.ID, "err", err)
+			}
+			continue
+		}
+		total += n
+	}
+	if total > 0 {
+		logger.Info("scanned existing mail for unsubscribe headers", "messages", total)
 	}
 }
 

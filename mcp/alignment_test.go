@@ -43,6 +43,7 @@ var expectedTools = map[string]bool{
 	"move_mail_messages":       true,
 	"create_mail_folder":       true,
 	"search_mail_messages":     true,
+	"list_mail_unsubscribes":   true,
 	// CalendarService
 	"list_calendar_accounts": true,
 	"get_calendar_account":   true,
@@ -53,11 +54,12 @@ var expectedTools = map[string]bool{
 }
 
 // neverTools must never be exposed over MCP: account management carries
-// passwords, and sending mail is deliberately a web-UI-only feature.
+// passwords, and sending mail or unsubscribing (external side effects, possibly
+// an outgoing email) is deliberately a web-UI-only feature.
 var neverTools = []string{
 	"create_mail_account", "update_mail_account", "delete_mail_account",
 	"create_calendar_account", "update_calendar_account", "delete_calendar_account",
-	"send_mail",
+	"send_mail", "unsubscribe_mail_message",
 }
 
 func TestMCPToolsAlignWithProtos(t *testing.T) {

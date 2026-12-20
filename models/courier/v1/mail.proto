@@ -21,6 +21,64 @@ enum TlsMode {
 // MailFolderKind classifies a folder for the UI and for agents. Servers that
 // advertise SPECIAL-USE report it directly; otherwise it is inferred from the
 // folder name (iCloud, for one, doesn't advertise SPECIAL-USE).
+// MailUnsubscribeMethod is how an unsubscribe action is carried out.
+enum MailUnsubscribeMethod {
+  MAIL_UNSUBSCRIBE_METHOD_UNSPECIFIED = 0;
+  // RFC 8058 one-click: an HTTPS POST with body List-Unsubscribe=One-Click.
+  MAIL_UNSUBSCRIBE_METHOD_ONE_CLICK = 1;
+  // An HTTP(S) GET to an unsubscribe link.
+  MAIL_UNSUBSCRIBE_METHOD_HTTP = 2;
+  // An email sent to a mailto: unsubscribe address.
+  MAIL_UNSUBSCRIBE_METHOD_MAILTO = 3;
+}
+
+// MailUnsubscribeStatus is the outcome of an unsubscribe request.
+enum MailUnsubscribeStatus {
+  MAIL_UNSUBSCRIBE_STATUS_UNSPECIFIED = 0;
+  // Recorded, but the request has not finished yet.
+  MAIL_UNSUBSCRIBE_STATUS_PENDING = 1;
+  // The unsubscribe endpoint accepted the request (HTTP 2xx) or the mailto
+  // message was sent.
+  MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED = 2;
+  // The request failed; error explains why. Future mail is not flagged for a
+  // failed unsubscribe.
+  MAIL_UNSUBSCRIBE_STATUS_FAILED = 3;
+}
+
+// MailUnsubscribeInfo is the unsubscribe metadata a message carries.
+message MailUnsubscribeInfo {
+  // Valid URIs from the List-Unsubscribe header (http, https or mailto).
+  repeated string uris = 1;
+  // True when List-Unsubscribe-Post advertises List-Unsubscribe=One-Click and
+  // an HTTPS URI is available.
+  bool one_click = 2;
+  // Normalized List-ID (the identifier inside <...>, lowercased) when present.
+  string list_id = 3;
+}
+
+// MailUnsubscribeRecord tracks one unsubscribe the user requested from a
+// message. Records are kept even if the source message or account is deleted.
+message MailUnsubscribeRecord {
+  int64 id = 1;
+  // Source message and account; 0 if that message or account was deleted.
+  int64 source_message_id = 2;
+  int64 source_account_id = 3;
+  // Normalized List-ID and sender used to recognize later mail from the same
+  // list or sender.
+  string list_id = 4;
+  string sender_email = 5;
+  string sender_name = 6;
+  string subject = 7;
+  MailUnsubscribeMethod method = 8;
+  // The URI or mailto address acted on.
+  string target = 9;
+  MailUnsubscribeStatus status = 10;
+  // Why the request failed; empty on success.
+  string error = 11;
+  google.protobuf.Timestamp requested_at = 12;
+  google.protobuf.Timestamp completed_at = 13;
+}
+
 enum MailFolderKind {
   MAIL_FOLDER_KIND_UNSPECIFIED = 0;
   MAIL_FOLDER_KIND_INBOX = 1;
@@ -133,6 +191,16 @@ message MailMessageSummary {
   bool has_attachments = 15;
   // First few hundred characters of the plain-text body.
   string preview = 16;
+  // Unsubscribe metadata from List-Unsubscribe / List-Unsubscribe-Post /
+  // List-ID headers; absent when the message carries none of them.
+  MailUnsubscribeInfo unsubscribe = 17;
+  // True when the message has at least one usable HTTP(S) or mailto
+  // unsubscribe URI.
+  bool has_unsubscribe = 18;
+  // True when this message arrived after the user unsubscribed from the same
+  // mailing list (List-ID) or, when there is no usable List-ID match, the same
+  // sender.
+  bool after_unsubscribe = 19;
 }
 
 // MailMessage is a full message: the summary fields plus bodies and the
@@ -161,6 +229,10 @@ message MailMessage {
   // The text/html part, if any. Untrusted: may contain scripts, trackers and
   // misleading markup. Only returned when include_html is set.
   string body_html = 20;
+  // Unsubscribe metadata and post-unsubscribe flag, as on MailMessageSummary.
+  MailUnsubscribeInfo unsubscribe = 21;
+  bool has_unsubscribe = 22;
+  bool after_unsubscribe = 23;
 }
 
 message ListMailAccountsRequest {}
@@ -267,6 +339,12 @@ message ListMailMessagesRequest {
   int32 page_size = 3;
   // Opaque cursor from a previous response; empty for the first page.
   string page_token = 4;
+  // Only messages that offer an unsubscribe action (a usable List-Unsubscribe
+  // header).
+  bool unsubscribable_only = 5;
+  // Only messages received after the user unsubscribed from their sender or
+  // mailing list.
+  bool after_unsubscribe_only = 6;
 }
 message ListMailMessagesResponse {
   repeated MailMessageSummary messages = 1;
@@ -369,6 +447,12 @@ message SearchMailMessagesRequest {
   // Messages in these folders are left out of the results (for example a
   // Trash or Sent folder).
   repeated int64 exclude_folder_ids = 8 [(mcp.tools.v1.field) = {description: "Leave messages in these folder IDs out of the results (for example Trash or Sent)."}];
+  // Only messages that offer an unsubscribe action (a usable List-Unsubscribe
+  // header). Can be used with or without query, from, and to.
+  bool unsubscribable_only = 9 [(mcp.tools.v1.field) = {description: "Only messages that offer an unsubscribe action (List-Unsubscribe header). May be used with or without query, from and to."}];
+  // Only messages received after the user unsubscribed from the sender or
+  // mailing list. Can be used with or without query, from, and to.
+  bool after_unsubscribe_only = 10 [(mcp.tools.v1.field) = {description: "Only messages received after the user unsubscribed from the sender or mailing list. May be used with or without query, from and to."}];
 }
 message SearchMailMessagesResponse {
   repeated MailMessageSummary messages = 1;
@@ -404,3 +488,23 @@ message SendMailRequest {
   string from_address = 8;
 }
 message SendMailResponse {}
+
+// UnsubscribeMailMessageRequest carries out the unsubscribe advertised by a
+// message's List-Unsubscribe header. One-click (RFC 8058) is preferred when
+// offered; otherwise an HTTP(S) link or mailto address is used.
+message UnsubscribeMailMessageRequest {
+  int64 id = 1;
+}
+message UnsubscribeMailMessageResponse {
+  // The tracked unsubscribe record, including its outcome.
+  MailUnsubscribeRecord unsubscribe = 1;
+  // The source message after the action (its after_unsubscribe state may have
+  // changed only for messages that arrived after the request).
+  MailMessageSummary message = 2;
+}
+
+message ListMailUnsubscribesRequest {}
+message ListMailUnsubscribesResponse {
+  // Most recently requested first.
+  repeated MailUnsubscribeRecord unsubscribes = 1;
+}

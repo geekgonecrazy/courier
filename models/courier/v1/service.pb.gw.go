@@ -1186,6 +1186,84 @@ func local_request_MailService_SearchMailMessages_0(ctx context.Context, marshal
 	return msg, metadata, err
 }
 
+func request_MailService_UnsubscribeMailMessage_0(ctx context.Context, marshaler runtime.Marshaler, client MailServiceClient, req *http.Request, pathParams map[string]string) (proto.Message, runtime.ServerMetadata, error) {
+	var (
+		protoReq UnsubscribeMailMessageRequest
+		metadata runtime.ServerMetadata
+		err      error
+	)
+	dec := marshaler.NewDecoder(req.Body)
+	if err := dec.Decode(&protoReq); err != nil && !errors.Is(err, io.EOF) {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "%v", err)
+	}
+	if td, ok := dec.(interface{ Token() (json.Token, error) }); ok {
+		if _, err := td.Token(); !errors.Is(err, io.EOF) {
+			return nil, metadata, status.Error(codes.InvalidArgument, "unexpected data after request body")
+		}
+	}
+	val, ok := pathParams["id"]
+	if !ok {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "missing parameter %s", "id")
+	}
+	protoReq.Id, err = runtime.Int64(val)
+	if err != nil {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "type mismatch, parameter: %s, error: %v", "id", err)
+	}
+	if req.Body != nil {
+		_, _ = io.Copy(io.Discard, req.Body)
+	}
+	msg, err := client.UnsubscribeMailMessage(ctx, &protoReq, grpc.Header(&metadata.HeaderMD), grpc.Trailer(&metadata.TrailerMD))
+	return msg, metadata, err
+}
+
+func local_request_MailService_UnsubscribeMailMessage_0(ctx context.Context, marshaler runtime.Marshaler, server MailServiceServer, req *http.Request, pathParams map[string]string) (proto.Message, runtime.ServerMetadata, error) {
+	var (
+		protoReq UnsubscribeMailMessageRequest
+		metadata runtime.ServerMetadata
+		err      error
+	)
+	dec := marshaler.NewDecoder(req.Body)
+	if err := dec.Decode(&protoReq); err != nil && !errors.Is(err, io.EOF) {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "%v", err)
+	}
+	if td, ok := dec.(interface{ Token() (json.Token, error) }); ok {
+		if _, err := td.Token(); !errors.Is(err, io.EOF) {
+			return nil, metadata, status.Error(codes.InvalidArgument, "unexpected data after request body")
+		}
+	}
+	val, ok := pathParams["id"]
+	if !ok {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "missing parameter %s", "id")
+	}
+	protoReq.Id, err = runtime.Int64(val)
+	if err != nil {
+		return nil, metadata, status.Errorf(codes.InvalidArgument, "type mismatch, parameter: %s, error: %v", "id", err)
+	}
+	msg, err := server.UnsubscribeMailMessage(ctx, &protoReq)
+	return msg, metadata, err
+}
+
+func request_MailService_ListMailUnsubscribes_0(ctx context.Context, marshaler runtime.Marshaler, client MailServiceClient, req *http.Request, pathParams map[string]string) (proto.Message, runtime.ServerMetadata, error) {
+	var (
+		protoReq ListMailUnsubscribesRequest
+		metadata runtime.ServerMetadata
+	)
+	if req.Body != nil {
+		_, _ = io.Copy(io.Discard, req.Body)
+	}
+	msg, err := client.ListMailUnsubscribes(ctx, &protoReq, grpc.Header(&metadata.HeaderMD), grpc.Trailer(&metadata.TrailerMD))
+	return msg, metadata, err
+}
+
+func local_request_MailService_ListMailUnsubscribes_0(ctx context.Context, marshaler runtime.Marshaler, server MailServiceServer, req *http.Request, pathParams map[string]string) (proto.Message, runtime.ServerMetadata, error) {
+	var (
+		protoReq ListMailUnsubscribesRequest
+		metadata runtime.ServerMetadata
+	)
+	msg, err := server.ListMailUnsubscribes(ctx, &protoReq)
+	return msg, metadata, err
+}
+
 func request_MailService_SendMail_0(ctx context.Context, marshaler runtime.Marshaler, client MailServiceClient, req *http.Request, pathParams map[string]string) (proto.Message, runtime.ServerMetadata, error) {
 	var (
 		protoReq SendMailRequest
@@ -2164,6 +2242,46 @@ func RegisterMailServiceHandlerServer(ctx context.Context, mux *runtime.ServeMux
 		}
 		forward_MailService_SearchMailMessages_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
 	})
+	mux.Handle(http.MethodPost, pattern_MailService_UnsubscribeMailMessage_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		var stream runtime.ServerTransportStream
+		ctx = grpc.NewContextWithServerTransportStream(ctx, &stream)
+		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
+		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/courier.v1.MailService/UnsubscribeMailMessage", runtime.WithHTTPPathPattern("/v1/mail/messages/{id}:unsubscribe"))
+		if err != nil {
+			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		resp, md, err := local_request_MailService_UnsubscribeMailMessage_0(annotatedContext, inboundMarshaler, server, req, pathParams)
+		md.HeaderMD, md.TrailerMD = metadata.Join(md.HeaderMD, stream.Header()), metadata.Join(md.TrailerMD, stream.Trailer())
+		annotatedContext = runtime.NewServerMetadataContext(annotatedContext, md)
+		if err != nil {
+			runtime.HTTPError(annotatedContext, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		forward_MailService_UnsubscribeMailMessage_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
+	})
+	mux.Handle(http.MethodGet, pattern_MailService_ListMailUnsubscribes_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		var stream runtime.ServerTransportStream
+		ctx = grpc.NewContextWithServerTransportStream(ctx, &stream)
+		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
+		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/courier.v1.MailService/ListMailUnsubscribes", runtime.WithHTTPPathPattern("/v1/mail/unsubscribes"))
+		if err != nil {
+			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		resp, md, err := local_request_MailService_ListMailUnsubscribes_0(annotatedContext, inboundMarshaler, server, req, pathParams)
+		md.HeaderMD, md.TrailerMD = metadata.Join(md.HeaderMD, stream.Header()), metadata.Join(md.TrailerMD, stream.Trailer())
+		annotatedContext = runtime.NewServerMetadataContext(annotatedContext, md)
+		if err != nil {
+			runtime.HTTPError(annotatedContext, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		forward_MailService_ListMailUnsubscribes_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
+	})
 	mux.Handle(http.MethodPost, pattern_MailService_SendMail_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
 		ctx, cancel := context.WithCancel(req.Context())
 		defer cancel()
@@ -2938,6 +3056,40 @@ func RegisterMailServiceHandlerClient(ctx context.Context, mux *runtime.ServeMux
 		}
 		forward_MailService_SearchMailMessages_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
 	})
+	mux.Handle(http.MethodPost, pattern_MailService_UnsubscribeMailMessage_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
+		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/courier.v1.MailService/UnsubscribeMailMessage", runtime.WithHTTPPathPattern("/v1/mail/messages/{id}:unsubscribe"))
+		if err != nil {
+			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		resp, md, err := request_MailService_UnsubscribeMailMessage_0(annotatedContext, inboundMarshaler, client, req, pathParams)
+		annotatedContext = runtime.NewServerMetadataContext(annotatedContext, md)
+		if err != nil {
+			runtime.HTTPError(annotatedContext, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		forward_MailService_UnsubscribeMailMessage_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
+	})
+	mux.Handle(http.MethodGet, pattern_MailService_ListMailUnsubscribes_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
+		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/courier.v1.MailService/ListMailUnsubscribes", runtime.WithHTTPPathPattern("/v1/mail/unsubscribes"))
+		if err != nil {
+			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		resp, md, err := request_MailService_ListMailUnsubscribes_0(annotatedContext, inboundMarshaler, client, req, pathParams)
+		annotatedContext = runtime.NewServerMetadataContext(annotatedContext, md)
+		if err != nil {
+			runtime.HTTPError(annotatedContext, mux, outboundMarshaler, w, req, err)
+			return
+		}
+		forward_MailService_ListMailUnsubscribes_0(annotatedContext, mux, outboundMarshaler, w, req, resp, mux.GetForwardResponseOptions()...)
+	})
 	mux.Handle(http.MethodPost, pattern_MailService_SendMail_0, func(w http.ResponseWriter, req *http.Request, pathParams map[string]string) {
 		ctx, cancel := context.WithCancel(req.Context())
 		defer cancel()
@@ -2959,45 +3111,49 @@ func RegisterMailServiceHandlerClient(ctx context.Context, mux *runtime.ServeMux
 }
 
 var (
-	pattern_MailService_ListMailAccounts_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "accounts"}, ""))
-	pattern_MailService_GetMailAccount_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
-	pattern_MailService_CreateMailAccount_0     = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "accounts"}, ""))
-	pattern_MailService_UpdateMailAccount_0     = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
-	pattern_MailService_DeleteMailAccount_0     = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
-	pattern_MailService_TestMailAccount_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, "test"))
-	pattern_MailService_TriggerMailSync_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, "sync"))
-	pattern_MailService_CreateMailFolder_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "folders"}, ""))
-	pattern_MailService_ListMailFolders_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3, 2, 4}, []string{"v1", "mail", "accounts", "account_id", "folders"}, ""))
-	pattern_MailService_ListMailMessages_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3, 2, 4}, []string{"v1", "mail", "folders", "folder_id", "messages"}, ""))
-	pattern_MailService_GetMailMessage_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, ""))
-	pattern_MailService_MarkMailMessageRead_0   = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "mark-read"))
-	pattern_MailService_MarkMailMessageUnread_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "mark-unread"))
-	pattern_MailService_DeleteMailMessage_0     = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, ""))
-	pattern_MailService_MoveMailMessage_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "move"))
-	pattern_MailService_MoveMailMessages_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "messages"}, "move"))
-	pattern_MailService_SearchMailMessages_0    = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "messages"}, "search"))
-	pattern_MailService_SendMail_0              = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "send"}, ""))
+	pattern_MailService_ListMailAccounts_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "accounts"}, ""))
+	pattern_MailService_GetMailAccount_0         = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
+	pattern_MailService_CreateMailAccount_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "accounts"}, ""))
+	pattern_MailService_UpdateMailAccount_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
+	pattern_MailService_DeleteMailAccount_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, ""))
+	pattern_MailService_TestMailAccount_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, "test"))
+	pattern_MailService_TriggerMailSync_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "accounts", "id"}, "sync"))
+	pattern_MailService_CreateMailFolder_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "folders"}, ""))
+	pattern_MailService_ListMailFolders_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3, 2, 4}, []string{"v1", "mail", "accounts", "account_id", "folders"}, ""))
+	pattern_MailService_ListMailMessages_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3, 2, 4}, []string{"v1", "mail", "folders", "folder_id", "messages"}, ""))
+	pattern_MailService_GetMailMessage_0         = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, ""))
+	pattern_MailService_MarkMailMessageRead_0    = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "mark-read"))
+	pattern_MailService_MarkMailMessageUnread_0  = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "mark-unread"))
+	pattern_MailService_DeleteMailMessage_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, ""))
+	pattern_MailService_MoveMailMessage_0        = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "move"))
+	pattern_MailService_MoveMailMessages_0       = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "messages"}, "move"))
+	pattern_MailService_SearchMailMessages_0     = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "messages"}, "search"))
+	pattern_MailService_UnsubscribeMailMessage_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"v1", "mail", "messages", "id"}, "unsubscribe"))
+	pattern_MailService_ListMailUnsubscribes_0   = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "unsubscribes"}, ""))
+	pattern_MailService_SendMail_0               = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "mail", "send"}, ""))
 )
 
 var (
-	forward_MailService_ListMailAccounts_0      = runtime.ForwardResponseMessage
-	forward_MailService_GetMailAccount_0        = runtime.ForwardResponseMessage
-	forward_MailService_CreateMailAccount_0     = runtime.ForwardResponseMessage
-	forward_MailService_UpdateMailAccount_0     = runtime.ForwardResponseMessage
-	forward_MailService_DeleteMailAccount_0     = runtime.ForwardResponseMessage
-	forward_MailService_TestMailAccount_0       = runtime.ForwardResponseMessage
-	forward_MailService_TriggerMailSync_0       = runtime.ForwardResponseMessage
-	forward_MailService_CreateMailFolder_0      = runtime.ForwardResponseMessage
-	forward_MailService_ListMailFolders_0       = runtime.ForwardResponseMessage
-	forward_MailService_ListMailMessages_0      = runtime.ForwardResponseMessage
-	forward_MailService_GetMailMessage_0        = runtime.ForwardResponseMessage
-	forward_MailService_MarkMailMessageRead_0   = runtime.ForwardResponseMessage
-	forward_MailService_MarkMailMessageUnread_0 = runtime.ForwardResponseMessage
-	forward_MailService_DeleteMailMessage_0     = runtime.ForwardResponseMessage
-	forward_MailService_MoveMailMessage_0       = runtime.ForwardResponseMessage
-	forward_MailService_MoveMailMessages_0      = runtime.ForwardResponseMessage
-	forward_MailService_SearchMailMessages_0    = runtime.ForwardResponseMessage
-	forward_MailService_SendMail_0              = runtime.ForwardResponseMessage
+	forward_MailService_ListMailAccounts_0       = runtime.ForwardResponseMessage
+	forward_MailService_GetMailAccount_0         = runtime.ForwardResponseMessage
+	forward_MailService_CreateMailAccount_0      = runtime.ForwardResponseMessage
+	forward_MailService_UpdateMailAccount_0      = runtime.ForwardResponseMessage
+	forward_MailService_DeleteMailAccount_0      = runtime.ForwardResponseMessage
+	forward_MailService_TestMailAccount_0        = runtime.ForwardResponseMessage
+	forward_MailService_TriggerMailSync_0        = runtime.ForwardResponseMessage
+	forward_MailService_CreateMailFolder_0       = runtime.ForwardResponseMessage
+	forward_MailService_ListMailFolders_0        = runtime.ForwardResponseMessage
+	forward_MailService_ListMailMessages_0       = runtime.ForwardResponseMessage
+	forward_MailService_GetMailMessage_0         = runtime.ForwardResponseMessage
+	forward_MailService_MarkMailMessageRead_0    = runtime.ForwardResponseMessage
+	forward_MailService_MarkMailMessageUnread_0  = runtime.ForwardResponseMessage
+	forward_MailService_DeleteMailMessage_0      = runtime.ForwardResponseMessage
+	forward_MailService_MoveMailMessage_0        = runtime.ForwardResponseMessage
+	forward_MailService_MoveMailMessages_0       = runtime.ForwardResponseMessage
+	forward_MailService_SearchMailMessages_0     = runtime.ForwardResponseMessage
+	forward_MailService_UnsubscribeMailMessage_0 = runtime.ForwardResponseMessage
+	forward_MailService_ListMailUnsubscribes_0   = runtime.ForwardResponseMessage
+	forward_MailService_SendMail_0               = runtime.ForwardResponseMessage
 )
 
 // RegisterCalendarServiceHandlerFromEndpoint is same as RegisterCalendarServiceHandler but

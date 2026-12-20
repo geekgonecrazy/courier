@@ -119,7 +119,7 @@ service MailService {
     option (mcp.tools.v1.method) = {
       scope: "read"
       required: ["folderId"]
-      description: "Page through a folder's messages, newest first: headers, flags and a short preview, without bodies. Use unread_only for unread mail and next_page_token to continue."
+      description: "Page through a folder's messages, newest first: headers, flags, unsubscribe availability and a short preview, without bodies. Use unread_only for unread mail, unsubscribable_only for messages offering an unsubscribe action, after_unsubscribe_only for mail that arrived after the user unsubscribed, and next_page_token to continue."
     };
   }
   rpc GetMailMessage(GetMailMessageRequest) returns (GetMailMessageResponse) {
@@ -174,7 +174,23 @@ service MailService {
     option (google.api.http) = { get: "/v1/mail/messages:search" };
     option (mcp.tools.v1.method) = {
       scope: "read"
-      description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account, folder_ids to search only chosen folders (from list_mail_folders), or exclude_folder_ids to leave folders out. Results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page."
+      description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. use unsubscribable_only to find messages offering an unsubscribe action, and after_unsubscribe_only to find mail that arrived after the user unsubscribed from that sender or list; both may be used with or without query, from and to. Combine with account_id to narrow to one account, folder_ids to search only chosen folders (from list_mail_folders), or exclude_folder_ids to leave folders out. Results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page."
+    };
+  }
+
+  // Unsubscribing causes an external request (and for mailto: an outgoing
+  // email), so like sending it is only available from the web UI, never MCP.
+  rpc UnsubscribeMailMessage(UnsubscribeMailMessageRequest) returns (UnsubscribeMailMessageResponse) {
+    option (google.api.http) = { post: "/v1/mail/messages/{id}:unsubscribe" body: "*" };
+    option (mcp.tools.v1.method) = {excluded: true};
+  }
+  // Lists the user's tracked unsubscribe requests (successful and failed) with
+  // their source sender/list and outcome. Read-only.
+  rpc ListMailUnsubscribes(ListMailUnsubscribesRequest) returns (ListMailUnsubscribesResponse) {
+    option (google.api.http) = { get: "/v1/mail/unsubscribes" };
+    option (mcp.tools.v1.method) = {
+      scope: "read"
+      description: "Unsubscribe requests the user has made, newest first: source sender, mailing list, method, target, outcome and error. Mail that arrives after a successful unsubscribe from the same list or sender is marked after_unsubscribe."
     };
   }
 

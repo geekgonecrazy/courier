@@ -138,27 +138,88 @@ func attachmentsToProto(atts []store.MailAttachment) []*courierv1.MailAttachment
 	return out
 }
 
+func unsubscribeInfoToProto(i store.MailUnsubscribeInfo) *courierv1.MailUnsubscribeInfo {
+	if len(i.URIs) == 0 && i.ListID == "" {
+		return nil
+	}
+	return &courierv1.MailUnsubscribeInfo{
+		Uris:     append([]string(nil), i.URIs...),
+		OneClick: i.OneClick,
+		ListId:   i.ListID,
+	}
+}
+
+func unsubscribeMethodToProto(m string) courierv1.MailUnsubscribeMethod {
+	switch m {
+	case "one_click":
+		return courierv1.MailUnsubscribeMethod_MAIL_UNSUBSCRIBE_METHOD_ONE_CLICK
+	case "http":
+		return courierv1.MailUnsubscribeMethod_MAIL_UNSUBSCRIBE_METHOD_HTTP
+	case "mailto":
+		return courierv1.MailUnsubscribeMethod_MAIL_UNSUBSCRIBE_METHOD_MAILTO
+	default:
+		return courierv1.MailUnsubscribeMethod_MAIL_UNSUBSCRIBE_METHOD_UNSPECIFIED
+	}
+}
+
+func unsubscribeStatusToProto(s string) courierv1.MailUnsubscribeStatus {
+	switch s {
+	case "pending":
+		return courierv1.MailUnsubscribeStatus_MAIL_UNSUBSCRIBE_STATUS_PENDING
+	case "succeeded":
+		return courierv1.MailUnsubscribeStatus_MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED
+	case "failed":
+		return courierv1.MailUnsubscribeStatus_MAIL_UNSUBSCRIBE_STATUS_FAILED
+	default:
+		return courierv1.MailUnsubscribeStatus_MAIL_UNSUBSCRIBE_STATUS_UNSPECIFIED
+	}
+}
+
+func mailUnsubscribeToProto(r *store.MailUnsubscribeRecord) *courierv1.MailUnsubscribeRecord {
+	if r == nil {
+		return nil
+	}
+	return &courierv1.MailUnsubscribeRecord{
+		Id:              r.ID,
+		SourceMessageId: r.SourceMessageID,
+		SourceAccountId: r.SourceAccountID,
+		ListId:          r.ListID,
+		SenderEmail:     r.SenderEmail,
+		SenderName:      r.SenderName,
+		Subject:         r.Subject,
+		Method:          unsubscribeMethodToProto(r.Method),
+		Target:          r.Target,
+		Status:          unsubscribeStatusToProto(r.Status),
+		Error:           r.Error,
+		RequestedAt:     tsFrom(r.RequestedAt),
+		CompletedAt:     tsFromPtr(r.CompletedAt),
+	}
+}
+
 // summaryFields fills the header and flag fields shared by the summary and
 // the full message.
 func summaryFields(m *store.MailMessage) (*courierv1.MailMessageSummary, bool) {
 	hasAttachments := len(m.Attachments) > 0
 	s := &courierv1.MailMessageSummary{
-		Id:             m.ID,
-		AccountId:      m.AccountID,
-		FolderId:       m.FolderID,
-		MessageId:      m.MessageID,
-		Subject:        m.Subject,
-		From:           addressToProto(m.From),
-		To:             addressesToProto(m.To),
-		SentAt:         tsFromPtr(m.SentAt),
-		InternalAt:     tsFrom(m.InternalAt),
-		Size:           m.Size,
-		Seen:           m.Seen,
-		Flagged:        m.Flagged,
-		Draft:          m.Draft,
-		Answered:       m.Answered,
-		HasAttachments: hasAttachments,
-		Preview:        m.Preview,
+		Id:               m.ID,
+		AccountId:        m.AccountID,
+		FolderId:         m.FolderID,
+		MessageId:        m.MessageID,
+		Subject:          m.Subject,
+		From:             addressToProto(m.From),
+		To:               addressesToProto(m.To),
+		SentAt:           tsFromPtr(m.SentAt),
+		InternalAt:       tsFrom(m.InternalAt),
+		Size:             m.Size,
+		Seen:             m.Seen,
+		Flagged:          m.Flagged,
+		Draft:            m.Draft,
+		Answered:         m.Answered,
+		HasAttachments:   hasAttachments,
+		Preview:          m.Preview,
+		Unsubscribe:      unsubscribeInfoToProto(m.Unsubscribe),
+		HasUnsubscribe:   m.Unsubscribe.HasUnsubscribe(),
+		AfterUnsubscribe: m.AfterUnsubscribe,
 	}
 	return s, hasAttachments
 }
@@ -174,25 +235,28 @@ func messageSummaryToProto(m *store.MailMessage) *courierv1.MailMessageSummary {
 func messageToProto(m *store.MailMessage, includeHTML bool) *courierv1.MailMessage {
 	s, hasAttachments := summaryFields(m)
 	out := &courierv1.MailMessage{
-		Id:             s.Id,
-		AccountId:      s.AccountId,
-		FolderId:       s.FolderId,
-		MessageId:      s.MessageId,
-		Subject:        s.Subject,
-		From:           s.From,
-		To:             s.To,
-		Cc:             addressesToProto(m.Cc),
-		SentAt:         s.SentAt,
-		InternalAt:     s.InternalAt,
-		Size:           s.Size,
-		Seen:           s.Seen,
-		Flagged:        s.Flagged,
-		Draft:          s.Draft,
-		Answered:       s.Answered,
-		HasAttachments: hasAttachments,
-		Attachments:    attachmentsToProto(m.Attachments),
-		Preview:        s.Preview,
-		BodyText:       m.BodyText,
+		Id:               s.Id,
+		AccountId:        s.AccountId,
+		FolderId:         s.FolderId,
+		MessageId:        s.MessageId,
+		Subject:          s.Subject,
+		From:             s.From,
+		To:               s.To,
+		Cc:               addressesToProto(m.Cc),
+		SentAt:           s.SentAt,
+		InternalAt:       s.InternalAt,
+		Size:             s.Size,
+		Seen:             s.Seen,
+		Flagged:          s.Flagged,
+		Draft:            s.Draft,
+		Answered:         s.Answered,
+		HasAttachments:   hasAttachments,
+		Attachments:      attachmentsToProto(m.Attachments),
+		Preview:          s.Preview,
+		BodyText:         m.BodyText,
+		Unsubscribe:      s.Unsubscribe,
+		HasUnsubscribe:   s.HasUnsubscribe,
+		AfterUnsubscribe: s.AfterUnsubscribe,
 	}
 	if includeHTML {
 		out.BodyHtml = m.BodyHTML

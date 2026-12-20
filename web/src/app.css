@@ -461,6 +461,8 @@ label {
 .message-row:hover { background: var(--surface); }
 .message-row.active { background: rgba(91, 156, 255, 0.12); }
 .message-row.unread { background: rgba(255, 255, 255, 0.025); }
+.message-row.after-unsubscribe { box-shadow: inset 3px 0 0 var(--bad); }
+.message-row.after-unsubscribe.unread { background: rgba(248, 113, 113, 0.055); }
 .message-row .row-action {
   position: absolute;
   top: 50%;
@@ -487,12 +489,31 @@ label {
 .message-row .sender { flex: 1; min-width: 0; font-size: 0.9rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-row.unread .sender { color: var(--text); font-weight: 700; }
 .message-row .date { font-size: 0.78rem; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.message-row .subject { font-size: 0.95rem; margin-top: 0.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-row .subject-row { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.1rem; min-width: 0; }
+.message-row .subject { flex: 1; min-width: 0; font-size: 0.95rem; margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-row.unread .subject { font-weight: 700; color: var(--text); }
+.message-row .after-unsubscribe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  padding: 0.16rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  background: rgba(248, 113, 113, 0.1);
+  color: var(--bad);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.message-row .after-unsubscribe-badge svg { width: 11px; height: 11px; }
 .message-row .preview { font-size: 0.82rem; color: var(--muted); margin-top: 0.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-row .flags { display: inline-flex; gap: 0.3rem; align-items: center; color: var(--dim); }
 .message-row .flags svg { width: 13px; height: 13px; }
 .message-row .flags .flagged { color: var(--warn); }
+.message-row .flags .unsub-icon { display: inline-flex; color: var(--accent-2); }
 
 /* Reading pane */
 .read-toolbar {
@@ -508,6 +529,21 @@ label {
   min-height: 53px;
 }
 .read-body { padding: 1rem 1.25rem 3rem; }
+.unsubscribe-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.unsubscribe-warning svg { color: var(--bad); flex-shrink: 0; margin-top: 0.1rem; }
+.unsubscribe-warning strong { display: block; margin-bottom: 0.15rem; }
+.unsubscribe-warning span { color: var(--text-2); }
 .message-head { padding: 0.25rem 0 0.9rem; border-bottom: 1px solid var(--hairline); }
 .message-head .subject { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.015em; margin: 0 0 0.6rem; line-height: 1.25; overflow-wrap: anywhere; }
 .meta-row { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.9rem; padding: 0.12rem 0; }

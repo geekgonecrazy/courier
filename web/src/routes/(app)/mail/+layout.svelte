@@ -47,6 +47,12 @@
   $: accountId = $page.url.searchParams.get('account') ?? '';
   $: folderId = $page.url.searchParams.get('folder') ?? '';
   $: query = $page.url.searchParams.get('q')?.trim() ?? '';
+  // ?unsub=1 filters to messages offering an unsubscribe action; ?after=1
+  // filters to messages received after an unsubscribe.
+  $: unsubscribableOnly = $page.url.searchParams.get('unsub') === '1';
+  $: afterUnsubscribeOnly = $page.url.searchParams.get('after') === '1';
+  // Without a folder, an active filter still searches (across the account).
+  $: searchMode = query !== '' || (!folderId && (unsubscribableOnly || afterUnsubscribeOnly));
   // The reading pane is filled by the child route /mail/[id].
   $: selectedId = typeof $page.params.id === 'string' ? $page.params.id : '';
   // ?sidebar=1 shows only the folder list (the narrow-screen "Folders" button).
@@ -110,10 +116,11 @@
     goto('/mail?sidebar=1');
   }
 
-  // The list follows the URL (folder, search terms, unread filter).
+  // The list follows the URL (folder, search terms, unread and unsubscribe
+  // filters).
   let listKey = '';
   $: if ($mailStore.loaded || accountId) {
-    const key = `${accountId}|${folderId}|${query}|${unreadOnly}`;
+    const key = `${accountId}|${folderId}|${query}|${unreadOnly}|${unsubscribableOnly}|${afterUnsubscribeOnly}`;
     if (key !== listKey) {
       listKey = key;
       void loadList(key);
@@ -128,10 +135,23 @@
     messages = [];
     try {
       let result: { messages?: MailMessageSummary[]; nextPageToken?: string; nextOffset?: number };
-      if (query) {
-        result = await mail.search({ query, accountId: accountId || undefined, limit: PAGE_SIZE, offset: 0 });
+      if (searchMode) {
+        result = await mail.search({
+          query,
+          accountId: accountId || undefined,
+          limit: PAGE_SIZE,
+          offset: 0,
+          unsubscribableOnly,
+          afterUnsubscribeOnly
+        });
       } else if (folderId) {
-        result = await mail.list({ folderId, unreadOnly, pageSize: PAGE_SIZE });
+        result = await mail.list({
+          folderId,
+          unreadOnly,
+          unsubscribableOnly,
+          afterUnsubscribeOnly,
+          pageSize: PAGE_SIZE
+        });
       } else {
         result = {};
       }
@@ -150,7 +170,7 @@
 
   async function loadMore() {
     if (loadingMore) return;
-    if (query) {
+    if (searchMode) {
       if (!nextOffset) return;
       loadingMore = true;
       try {
@@ -158,7 +178,9 @@
           query,
           accountId: accountId || undefined,
           limit: PAGE_SIZE,
-          offset: nextOffset
+          offset: nextOffset,
+          unsubscribableOnly,
+          afterUnsubscribeOnly
         });
         messages = [...messages, ...(result.messages ?? [])];
         nextOffset = result.nextOffset ?? 0;
@@ -172,7 +194,14 @@
     if (!nextToken || !folderId) return;
     loadingMore = true;
     try {
-      const result = await mail.list({ folderId, unreadOnly, pageSize: PAGE_SIZE, pageToken: nextToken });
+      const result = await mail.list({
+        folderId,
+        unreadOnly,
+        unsubscribableOnly,
+        afterUnsubscribeOnly,
+        pageSize: PAGE_SIZE,
+        pageToken: nextToken
+      });
       messages = [...messages, ...(result.messages ?? [])];
       nextToken = result.nextPageToken ?? '';
     } catch {
@@ -182,19 +211,45 @@
     }
   }
 
+  // The current list context (account, folder, unsubscribe filters) as URL
+  // params, so search and message links keep it.
+  function currentParams(): URLSearchParams {
+    const params = new URLSearchParams();
+    if (accountId) params.set('account', accountId);
+    if (folderId) params.set('folder', folderId);
+    if (unsubscribableOnly) params.set('unsub', '1');
+    if (afterUnsubscribeOnly) params.set('after', '1');
+    return params;
+  }
+
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   function onSearchInput() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       const q = searchInput.trim();
-      const base = `/mail?account=${accountId}${folderId ? `&folder=${folderId}` : ''}`;
-      goto(q ? `${base}&q=${encodeURIComponent(q)}` : base, { replaceState: true, keepFocus: true, noScroll: true });
+      const params = currentParams();
+      if (q) params.set('q', q);
+      goto(`/mail?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
     }, 300);
   }
 
   function clearSearch() {
     searchInput = '';
-    goto(`/mail?account=${accountId}${folderId ? `&folder=${folderId}` : ''}`);
+    goto(`/mail?${currentParams().toString()}`);
+  }
+
+  function toggleListFilter(name: 'unsub' | 'after') {
+    const params = new URLSearchParams($page.url.searchParams);
+    if (params.get(name) === '1') params.delete(name);
+    else params.set(name, '1');
+    goto(`/mail?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
+  }
+
+  function clearListFilters() {
+    const params = currentParams();
+    params.delete('unsub');
+    params.delete('after');
+    goto(`/mail?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
   // Keep the input in step with the URL (back button, cleared search).
@@ -263,9 +318,7 @@
   }
 
   function hrefFor(m: MailMessageSummary) {
-    const params = new URLSearchParams();
-    if (accountId) params.set('account', accountId);
-    if (folderId) params.set('folder', folderId);
+    const params = currentParams();
     if (query) params.set('q', query);
     const qs = params.toString();
     return `/mail/${m.id}${qs ? `?${qs}` : ''}`;
@@ -282,7 +335,7 @@
     ? 'show-read'
     : sidebarOnly
       ? 'show-sidebar'
-      : folderId || query
+      : folderId || query || unsubscribableOnly || afterUnsubscribeOnly
         ? 'show-list'
         : 'show-sidebar';
 </script>
@@ -409,6 +462,26 @@
           </button>
         {/if}
       </div>
+      <div class="row tight" style="flex-wrap: wrap;">
+        <button
+          class="btn compact"
+          class:primary={unsubscribableOnly}
+          on:click={() => toggleListFilter('unsub')}
+          title="Only messages that offer an unsubscribe action"
+          aria-pressed={unsubscribableOnly}
+        >
+          <Icon name="unsubscribe" size={14} /> Unsubscribable
+        </button>
+        <button
+          class="btn compact"
+          class:primary={afterUnsubscribeOnly}
+          on:click={() => toggleListFilter('after')}
+          title="Only messages received after you unsubscribed"
+          aria-pressed={afterUnsubscribeOnly}
+        >
+          <Icon name="alert" size={14} /> After unsubscribe
+        </button>
+      </div>
       {#if composeNote}
         <div class="notice">{composeNote}</div>
       {/if}
@@ -430,32 +503,54 @@
       </div>
     {:else if messages.length === 0}
       <div class="empty-state">
-        <h2>{query ? 'No matches' : unreadOnly ? 'Nothing unread' : 'No messages'}</h2>
+        <h2>{query || unsubscribableOnly || afterUnsubscribeOnly ? 'No matches' : unreadOnly ? 'Nothing unread' : 'No messages'}</h2>
         <p>
-          {query ? 'Try different words.' : account && !account.initialSyncDone
-            ? 'The first sync is still downloading your mail.'
-            : 'This folder is empty.'}
+          {query
+            ? 'Try different words.'
+            : unsubscribableOnly
+              ? 'No messages in this view offer an unsubscribe action.'
+              : afterUnsubscribeOnly
+                ? 'No messages have arrived after an unsubscribe here.'
+                : account && !account.initialSyncDone
+                  ? 'The first sync is still downloading your mail.'
+                  : 'This folder is empty.'}
         </p>
         {#if query}
           <button class="ghost" on:click={clearSearch}>Clear search</button>
+        {/if}
+        {#if unsubscribableOnly || afterUnsubscribeOnly}
+          <button class="ghost" on:click={clearListFilters}>Clear filters</button>
         {/if}
       </div>
     {:else}
       {#each messages as m (m.id)}
         {@const read = m.seen || $mailStore.readIds[m.id]}
-        <div class="message-row" class:unread={!read} class:active={m.id === selectedId}>
+        <div
+          class="message-row"
+          class:unread={!read}
+          class:active={m.id === selectedId}
+          class:after-unsubscribe={m.afterUnsubscribe}
+        >
           <!-- The link covers the row; the toggle sits beside it so a click
                on it never opens the message. -->
           <a class="message-link" href={hrefFor(m)}>
           <div class="top">
             <span class="sender">{formatAddress(m.from)}</span>
             <span class="flags">
+              {#if m.hasUnsubscribe}<span class="unsub-icon" title="Offers an unsubscribe action"><Icon name="unsubscribe" /></span>{/if}
               {#if m.hasAttachments}<Icon name="paperclip" />{/if}
               {#if m.flagged}<span class="flagged"><Icon name="star" /></span>{/if}
               <span class="date">{formatListDate(m.internalAt)}</span>
             </span>
           </div>
-          <div class="subject">{m.subject || '(no subject)'}</div>
+          <div class="subject-row">
+            <span class="subject">{m.subject || '(no subject)'}</span>
+            {#if m.afterUnsubscribe}
+              <span class="after-unsubscribe-badge" title="Received after you unsubscribed from this sender or list">
+                <Icon name="alert" size={12} /> After unsubscribe
+              </span>
+            {/if}
+          </div>
           {#if m.preview}<div class="preview ellipsis">{m.preview}</div>{/if}
           </a>
           <button

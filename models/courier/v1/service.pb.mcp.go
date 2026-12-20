@@ -74,6 +74,7 @@ func RegisterMailServiceMCPTools(server *mcp.Server, svc MailServiceServer, opts
 	moveMailMessageTool(server, svc, opts, schemas)
 	moveMailMessagesTool(server, svc, opts, schemas)
 	searchMailMessagesTool(server, svc, opts, schemas)
+	listMailUnsubscribesTool(server, svc, opts, schemas)
 
 	return schemas
 }
@@ -361,10 +362,12 @@ func listMailFoldersTool(server *mcp.Server, svc MailServiceServer, opts *MCPToo
 var listMailMessagesSchema = map[string]any{
 	"additionalProperties": false,
 	"properties": map[string]any{
-		"folderId":   map[string]any{"type": "integer"},
-		"pageSize":   map[string]any{"type": "integer"},
-		"pageToken":  map[string]any{"type": "string"},
-		"unreadOnly": map[string]any{"type": "boolean"},
+		"afterUnsubscribeOnly": map[string]any{"type": "boolean"},
+		"folderId":             map[string]any{"type": "integer"},
+		"pageSize":             map[string]any{"type": "integer"},
+		"pageToken":            map[string]any{"type": "string"},
+		"unreadOnly":           map[string]any{"type": "boolean"},
+		"unsubscribableOnly":   map[string]any{"type": "boolean"},
 	},
 	"required": []string{"folderId"},
 	"type":     "object",
@@ -401,7 +404,7 @@ func listMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCPTo
 	}
 	server.AddTool(&mcp.Tool{
 		Name:        "list_mail_messages",
-		Description: "Page through a folder's messages, newest first: headers, flags and a short preview, without bodies. Use unread_only for unread mail and next_page_token to continue.",
+		Description: "Page through a folder's messages, newest first: headers, flags, unsubscribe availability and a short preview, without bodies. Use unread_only for unread mail, unsubscribable_only for messages offering an unsubscribe action, after_unsubscribe_only for mail that arrived after the user unsubscribed, and next_page_token to continue.",
 		InputSchema: listMailMessagesSchema,
 	}, handler)
 	schemas["list_mail_messages"] = listMailMessagesSchema
@@ -658,7 +661,8 @@ func moveMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCPTo
 var searchMailMessagesSchema = map[string]any{
 	"additionalProperties": false,
 	"properties": map[string]any{
-		"accountId": map[string]any{"type": "integer"},
+		"accountId":            map[string]any{"type": "integer"},
+		"afterUnsubscribeOnly": map[string]any{"description": "Only messages received after the user unsubscribed from the sender or mailing list. May be used with or without query, from and to.", "type": "boolean"},
 		"excludeFolderIds": map[string]any{
 			"description": "Leave messages in these folder IDs out of the results (for example Trash or Sent).",
 			"items":       map[string]any{"type": "integer"},
@@ -669,11 +673,12 @@ var searchMailMessagesSchema = map[string]any{
 			"items":       map[string]any{"type": "integer"},
 			"type":        "array",
 		},
-		"from":   map[string]any{"description": "Only messages from this sender: matches the address or display name, case-insensitively.", "type": "string"},
-		"limit":  map[string]any{"description": "Maximum results to return in this page; defaults to 50, capped at 200.", "type": "integer"},
-		"offset": map[string]any{"description": "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.", "type": "integer"},
-		"query":  map[string]any{"type": "string"},
-		"to":     map[string]any{"description": "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively.", "type": "string"},
+		"from":               map[string]any{"description": "Only messages from this sender: matches the address or display name, case-insensitively.", "type": "string"},
+		"limit":              map[string]any{"description": "Maximum results to return in this page; defaults to 50, capped at 200.", "type": "integer"},
+		"offset":             map[string]any{"description": "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.", "type": "integer"},
+		"query":              map[string]any{"type": "string"},
+		"to":                 map[string]any{"description": "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively.", "type": "string"},
+		"unsubscribableOnly": map[string]any{"description": "Only messages that offer an unsubscribe action (List-Unsubscribe header). May be used with or without query, from and to.", "type": "boolean"},
 	},
 	"type": "object",
 }
@@ -709,10 +714,47 @@ func searchMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCP
 	}
 	server.AddTool(&mcp.Tool{
 		Name:        "search_mail_messages",
-		Description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account, folder_ids to search only chosen folders (from list_mail_folders), or exclude_folder_ids to leave folders out. Results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page.",
+		Description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. use unsubscribable_only to find messages offering an unsubscribe action, and after_unsubscribe_only to find mail that arrived after the user unsubscribed from that sender or list; both may be used with or without query, from and to. Combine with account_id to narrow to one account, folder_ids to search only chosen folders (from list_mail_folders), or exclude_folder_ids to leave folders out. Results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page.",
 		InputSchema: searchMailMessagesSchema,
 	}, handler)
 	schemas["search_mail_messages"] = searchMailMessagesSchema
+}
+
+// listMailUnsubscribesSchema is the input schema for the list_mail_unsubscribes tool, generated from the
+// courier.v1.ListMailUnsubscribesRequest message.
+var listMailUnsubscribesSchema = map[string]any{
+	"additionalProperties": false,
+	"properties":           map[string]any{},
+	"type":                 "object",
+}
+
+// listMailUnsubscribesTool registers the list_mail_unsubscribes tool backed by MailService.ListMailUnsubscribes.
+func listMailUnsubscribesTool(server *mcp.Server, svc MailServiceServer, opts *MCPToolsOptions, schemas map[string]any) {
+	handler := func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if opts != nil && opts.Scoper != nil {
+			if err := opts.Scoper(ctx, "read"); err != nil {
+				return errorResult(err.Error()), nil
+			}
+		}
+		resp, err := svc.ListMailUnsubscribes(ctx, &ListMailUnsubscribesRequest{})
+		if err != nil {
+			return errorResult(err.Error()), nil
+		}
+		b, err := (protojson.MarshalOptions{EmitUnpopulated: false}).Marshal(resp)
+		if err != nil {
+			return errorResult(fmt.Sprintf("encode response: %v", err)), nil
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil
+	}
+	if opts != nil && opts.Interceptor != nil {
+		handler = opts.Interceptor("list_mail_unsubscribes", handler)
+	}
+	server.AddTool(&mcp.Tool{
+		Name:        "list_mail_unsubscribes",
+		Description: "Unsubscribe requests the user has made, newest first: source sender, mailing list, method, target, outcome and error. Mail that arrives after a successful unsubscribe from the same list or sender is marked after_unsubscribe.",
+		InputSchema: listMailUnsubscribesSchema,
+	}, handler)
+	schemas["list_mail_unsubscribes"] = listMailUnsubscribesSchema
 }
 
 // RegisterCalendarServiceMCPTools registers each non-streaming method of the

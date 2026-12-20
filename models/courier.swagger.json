@@ -976,6 +976,20 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "unsubscribableOnly",
+            "description": "Only messages that offer an unsubscribe action (a usable List-Unsubscribe\nheader).",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "afterUnsubscribeOnly",
+            "description": "Only messages received after the user unsubscribed from their sender or\nmailing list.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -1168,6 +1182,46 @@
         ]
       }
     },
+    "/v1/mail/messages/{id}:unsubscribe": {
+      "post": {
+        "summary": "Unsubscribing causes an external request (and for mailto: an outgoing\nemail), so like sending it is only available from the web UI, never MCP.",
+        "operationId": "MailService_UnsubscribeMailMessage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UnsubscribeMailMessageResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/MailServiceUnsubscribeMailMessageBody"
+            }
+          }
+        ],
+        "tags": [
+          "MailService"
+        ]
+      }
+    },
     "/v1/mail/messages:move": {
       "post": {
         "summary": "Moves several messages to one folder in a single call: the batch form of\nMoveMailMessage for agents filing a list of messages at once.",
@@ -1287,6 +1341,20 @@
               "format": "int64"
             },
             "collectionFormat": "multi"
+          },
+          {
+            "name": "unsubscribableOnly",
+            "description": "Only messages that offer an unsubscribe action (a usable List-Unsubscribe\nheader). Can be used with or without query, from, and to.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "afterUnsubscribeOnly",
+            "description": "Only messages received after the user unsubscribed from the sender or\nmailing list. Can be used with or without query, from, and to.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -1323,6 +1391,29 @@
             }
           }
         ],
+        "tags": [
+          "MailService"
+        ]
+      }
+    },
+    "/v1/mail/unsubscribes": {
+      "get": {
+        "summary": "Lists the user's tracked unsubscribe requests (successful and failed) with\ntheir source sender/list and outcome. Read-only.",
+        "operationId": "MailService_ListMailUnsubscribes",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListMailUnsubscribesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
         "tags": [
           "MailService"
         ]
@@ -1379,6 +1470,10 @@
     },
     "MailServiceTriggerMailSyncBody": {
       "type": "object"
+    },
+    "MailServiceUnsubscribeMailMessageBody": {
+      "type": "object",
+      "description": "UnsubscribeMailMessageRequest carries out the unsubscribe advertised by a\nmessage's List-Unsubscribe header. One-click (RFC 8058) is preferred when\noffered; otherwise an HTTP(S) link or mailto address is used."
     },
     "MailServiceUpdateMailAccountBody": {
       "type": "object",
@@ -1881,6 +1976,19 @@
         }
       }
     },
+    "v1ListMailUnsubscribesResponse": {
+      "type": "object",
+      "properties": {
+        "unsubscribes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1MailUnsubscribeRecord"
+          },
+          "description": "Most recently requested first."
+        }
+      }
+    },
     "v1LoginRequest": {
       "type": "object",
       "properties": {
@@ -2068,8 +2176,7 @@
         "MAIL_FOLDER_KIND_ARCHIVE",
         "MAIL_FOLDER_KIND_OTHER"
       ],
-      "default": "MAIL_FOLDER_KIND_UNSPECIFIED",
-      "description": "MailFolderKind classifies a folder for the UI and for agents. Servers that\nadvertise SPECIAL-USE report it directly; otherwise it is inferred from the\nfolder name (iCloud, for one, doesn't advertise SPECIAL-USE)."
+      "default": "MAIL_FOLDER_KIND_UNSPECIFIED"
     },
     "v1MailMessage": {
       "type": "object",
@@ -2153,6 +2260,16 @@
         "bodyHtml": {
           "type": "string",
           "description": "The text/html part, if any. Untrusted: may contain scripts, trackers and\nmisleading markup. Only returned when include_html is set."
+        },
+        "unsubscribe": {
+          "$ref": "#/definitions/v1MailUnsubscribeInfo",
+          "description": "Unsubscribe metadata and post-unsubscribe flag, as on MailMessageSummary."
+        },
+        "hasUnsubscribe": {
+          "type": "boolean"
+        },
+        "afterUnsubscribe": {
+          "type": "boolean"
         }
       },
       "description": "MailMessage is a full message: the summary fields plus bodies and the\nattachment list. body_html is only filled in when the caller asks for it."
@@ -2220,9 +2337,118 @@
         "preview": {
           "type": "string",
           "description": "First few hundred characters of the plain-text body."
+        },
+        "unsubscribe": {
+          "$ref": "#/definitions/v1MailUnsubscribeInfo",
+          "description": "Unsubscribe metadata from List-Unsubscribe / List-Unsubscribe-Post /\nList-ID headers; absent when the message carries none of them."
+        },
+        "hasUnsubscribe": {
+          "type": "boolean",
+          "description": "True when the message has at least one usable HTTP(S) or mailto\nunsubscribe URI."
+        },
+        "afterUnsubscribe": {
+          "type": "boolean",
+          "description": "True when this message arrived after the user unsubscribed from the same\nmailing list (List-ID) or, when there is no usable List-ID match, the same\nsender."
         }
       },
       "description": "MailMessageSummary is a message as it appears in lists and search results:\nheaders and flags, no body."
+    },
+    "v1MailUnsubscribeInfo": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Valid URIs from the List-Unsubscribe header (http, https or mailto)."
+        },
+        "oneClick": {
+          "type": "boolean",
+          "description": "True when List-Unsubscribe-Post advertises List-Unsubscribe=One-Click and\nan HTTPS URI is available."
+        },
+        "listId": {
+          "type": "string",
+          "description": "Normalized List-ID (the identifier inside \u003c...\u003e, lowercased) when present."
+        }
+      },
+      "description": "MailUnsubscribeInfo is the unsubscribe metadata a message carries."
+    },
+    "v1MailUnsubscribeMethod": {
+      "type": "string",
+      "enum": [
+        "MAIL_UNSUBSCRIBE_METHOD_UNSPECIFIED",
+        "MAIL_UNSUBSCRIBE_METHOD_ONE_CLICK",
+        "MAIL_UNSUBSCRIBE_METHOD_HTTP",
+        "MAIL_UNSUBSCRIBE_METHOD_MAILTO"
+      ],
+      "default": "MAIL_UNSUBSCRIBE_METHOD_UNSPECIFIED",
+      "description": "MailFolderKind classifies a folder for the UI and for agents. Servers that\nadvertise SPECIAL-USE report it directly; otherwise it is inferred from the\nfolder name (iCloud, for one, doesn't advertise SPECIAL-USE).\nMailUnsubscribeMethod is how an unsubscribe action is carried out.\n\n - MAIL_UNSUBSCRIBE_METHOD_ONE_CLICK: RFC 8058 one-click: an HTTPS POST with body List-Unsubscribe=One-Click.\n - MAIL_UNSUBSCRIBE_METHOD_HTTP: An HTTP(S) GET to an unsubscribe link.\n - MAIL_UNSUBSCRIBE_METHOD_MAILTO: An email sent to a mailto: unsubscribe address."
+    },
+    "v1MailUnsubscribeRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "int64"
+        },
+        "sourceMessageId": {
+          "type": "string",
+          "format": "int64",
+          "description": "Source message and account; 0 if that message or account was deleted."
+        },
+        "sourceAccountId": {
+          "type": "string",
+          "format": "int64"
+        },
+        "listId": {
+          "type": "string",
+          "description": "Normalized List-ID and sender used to recognize later mail from the same\nlist or sender."
+        },
+        "senderEmail": {
+          "type": "string"
+        },
+        "senderName": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "method": {
+          "$ref": "#/definitions/v1MailUnsubscribeMethod"
+        },
+        "target": {
+          "type": "string",
+          "description": "The URI or mailto address acted on."
+        },
+        "status": {
+          "$ref": "#/definitions/v1MailUnsubscribeStatus"
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the request failed; empty on success."
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "MailUnsubscribeRecord tracks one unsubscribe the user requested from a\nmessage. Records are kept even if the source message or account is deleted."
+    },
+    "v1MailUnsubscribeStatus": {
+      "type": "string",
+      "enum": [
+        "MAIL_UNSUBSCRIBE_STATUS_UNSPECIFIED",
+        "MAIL_UNSUBSCRIBE_STATUS_PENDING",
+        "MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED",
+        "MAIL_UNSUBSCRIBE_STATUS_FAILED"
+      ],
+      "default": "MAIL_UNSUBSCRIBE_STATUS_UNSPECIFIED",
+      "description": "MailUnsubscribeStatus is the outcome of an unsubscribe request.\n\n - MAIL_UNSUBSCRIBE_STATUS_PENDING: Recorded, but the request has not finished yet.\n - MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED: The unsubscribe endpoint accepted the request (HTTP 2xx) or the mailto\nmessage was sent.\n - MAIL_UNSUBSCRIBE_STATUS_FAILED: The request failed; error explains why. Future mail is not flagged for a\nfailed unsubscribe."
     },
     "v1MarkMailMessageReadResponse": {
       "type": "object",
@@ -2475,6 +2701,19 @@
       "properties": {
         "account": {
           "$ref": "#/definitions/v1MailAccount"
+        }
+      }
+    },
+    "v1UnsubscribeMailMessageResponse": {
+      "type": "object",
+      "properties": {
+        "unsubscribe": {
+          "$ref": "#/definitions/v1MailUnsubscribeRecord",
+          "description": "The tracked unsubscribe record, including its outcome."
+        },
+        "message": {
+          "$ref": "#/definitions/v1MailMessageSummary",
+          "description": "The source message after the action (its after_unsubscribe state may have\nchanged only for messages that arrived after the request)."
         }
       }
     },

@@ -5,6 +5,44 @@
 
 export type TlsMode = 'TLS_MODE_UNSPECIFIED' | 'TLS_MODE_TLS' | 'TLS_MODE_STARTTLS' | 'TLS_MODE_NONE';
 
+export type MailUnsubscribeMethod =
+  | 'MAIL_UNSUBSCRIBE_METHOD_UNSPECIFIED'
+  | 'MAIL_UNSUBSCRIBE_METHOD_ONE_CLICK'
+  | 'MAIL_UNSUBSCRIBE_METHOD_HTTP'
+  | 'MAIL_UNSUBSCRIBE_METHOD_MAILTO';
+
+export type MailUnsubscribeStatus =
+  | 'MAIL_UNSUBSCRIBE_STATUS_UNSPECIFIED'
+  | 'MAIL_UNSUBSCRIBE_STATUS_PENDING'
+  | 'MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED'
+  | 'MAIL_UNSUBSCRIBE_STATUS_FAILED';
+
+export interface MailUnsubscribeInfo {
+  // Valid URIs from the List-Unsubscribe header (http, https or mailto).
+  uris: string[];
+  oneClick: boolean;
+  // Normalized List-ID when the message carries one.
+  listId: string;
+}
+
+// One tracked unsubscribe request, kept as history even if the source message
+// or account is deleted.
+export interface MailUnsubscribeRecord {
+  id: string;
+  sourceMessageId: string;
+  sourceAccountId: string;
+  listId: string;
+  senderEmail: string;
+  senderName: string;
+  subject: string;
+  method: MailUnsubscribeMethod;
+  target: string;
+  status: MailUnsubscribeStatus;
+  error: string;
+  requestedAt: string;
+  completedAt: string | null;
+}
+
 export type MailFolderKind =
   | 'MAIL_FOLDER_KIND_UNSPECIFIED'
   | 'MAIL_FOLDER_KIND_INBOX'
@@ -99,6 +137,11 @@ export interface MailMessageSummary {
   answered: boolean;
   hasAttachments: boolean;
   preview: string;
+  // List-Unsubscribe metadata and whether this message arrived after the user
+  // unsubscribed from the same list or sender.
+  unsubscribe: MailUnsubscribeInfo | null;
+  hasUnsubscribe: boolean;
+  afterUnsubscribe: boolean;
 }
 
 export interface MailMessage extends MailMessageSummary {
