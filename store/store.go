@@ -186,9 +186,14 @@ type MailAccount struct {
 	// SMTP settings for sending mail (web UI). Empty host, zero port or
 	// unspecified TLS mode (0) means "derive from Host"; see
 	// core/mailsend.ResolveSettings.
-	SMTPHost        string
-	SMTPPort        int32
-	SMTPTLSMode     int32
+	SMTPHost    string
+	SMTPPort    int32
+	SMTPTLSMode int32
+	// DisplayName is the From header's sender name when sending from this
+	// account. SendAsAddresses are extra addresses the account may send
+	// from besides its own address (the username).
+	DisplayName     string
+	SendAsAddresses []string
 	Enabled         bool
 	InitialSyncDone bool
 	Syncing         bool
@@ -204,16 +209,18 @@ type MailAccount struct {
 // MailAccountPatch holds the editable settings of an account. PasswordEnc is
 // only applied when ReplacePassword is true.
 type MailAccountPatch struct {
-	Label       string
-	Host        string
-	Port        int32
-	TLSMode     int32
-	Username    string
-	SMTPHost    string
-	SMTPPort    int32
-	SMTPTLSMode int32
-	Enabled     bool
-	PasswordEnc string
+	Label           string
+	Host            string
+	Port            int32
+	TLSMode         int32
+	Username        string
+	SMTPHost        string
+	SMTPPort        int32
+	SMTPTLSMode     int32
+	DisplayName     string
+	SendAsAddresses []string
+	Enabled         bool
+	PasswordEnc     string
 }
 
 type MailAccountStore interface {

@@ -1416,6 +1416,16 @@
         },
         "smtpTlsMode": {
           "$ref": "#/definitions/v1TlsMode"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Sending identity: display name and extra send-as addresses (see\nMailAccount)."
+        },
+        "sendAsAddresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "description": "UpdateMailAccountRequest replaces an account's settings. An empty password\nkeeps the stored one."
@@ -1699,6 +1709,16 @@
         },
         "smtpTlsMode": {
           "$ref": "#/definitions/v1TlsMode"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Sending identity: display name and extra send-as addresses (see\nMailAccount)."
+        },
+        "sendAsAddresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -1954,6 +1974,16 @@
         },
         "smtpTlsMode": {
           "$ref": "#/definitions/v1TlsMode"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "display_name is the sender's name in the From header of mail sent from\nthis account; empty sends the address alone. send_as_addresses are\nadditional addresses (aliases) mail may be sent from through this\naccount besides its username address; they must be addresses the mail\nprovider lets the account send as."
+        },
+        "sendAsAddresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "description": "MailAccount is an IMAP account the server syncs mail from, and sends mail\nthrough its SMTP server. The password is stored encrypted and is never\nreturned by the API."
@@ -2387,6 +2417,10 @@
           "type": "string",
           "format": "int64",
           "description": "The mail account to send from: its address is the From, its credentials\n(or Google tokens) log in to the account's SMTP server, and it is the\naccount's Sent folder that receives the copy."
+        },
+        "fromAddress": {
+          "type": "string",
+          "description": "The address to send as: empty sends from the account's own address\n(username); otherwise it must be the username address or one of the\naccount's send_as_addresses. The From display name is the account's\ndisplay_name."
         }
       },
       "description": "SendMailRequest is one email to send from a mail account. Web UI only: not\nan MCP tool."

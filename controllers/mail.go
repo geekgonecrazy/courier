@@ -80,7 +80,7 @@ func (c *MailController) CreateMailAccount(ctx context.Context, req *courierv1.C
 		return nil, status.Error(codes.InvalidArgument, "password is required")
 	}
 	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername(),
-		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode())
+		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode(), req.GetDisplayName(), req.GetSendAsAddresses())
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +91,7 @@ func (c *MailController) CreateMailAccount(ctx context.Context, req *courierv1.C
 	id, err := c.Store.MailAccounts().Create(ctx, &store.MailAccount{
 		UserID: uid, Label: patch.Label, Host: patch.Host, Port: patch.Port, TLSMode: tlsMode,
 		Username: patch.Username, SMTPHost: patch.SMTPHost, SMTPPort: patch.SMTPPort, SMTPTLSMode: patch.SMTPTLSMode,
+		DisplayName: patch.DisplayName, SendAsAddresses: patch.SendAsAddresses,
 		PasswordEnc: enc, Enabled: !req.GetDisabled(), CreatedAt: c.Now(),
 	})
 	if err != nil {
@@ -114,13 +115,14 @@ func (c *MailController) UpdateMailAccount(ctx context.Context, req *courierv1.U
 		return nil, mapStoreErr(err, "mail account")
 	}
 	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername(),
-		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode())
+		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode(), req.GetDisplayName(), req.GetSendAsAddresses())
 	if err != nil {
 		return nil, err
 	}
 	p := store.MailAccountPatch{
 		Label: patch.Label, Host: patch.Host, Port: patch.Port, TLSMode: tlsMode,
 		Username: patch.Username, SMTPHost: patch.SMTPHost, SMTPPort: patch.SMTPPort, SMTPTLSMode: patch.SMTPTLSMode,
+		DisplayName: patch.DisplayName, SendAsAddresses: patch.SendAsAddresses,
 		Enabled: !req.GetDisabled(),
 	}
 	if req.GetPassword() != "" {
@@ -214,11 +216,45 @@ func (c *MailController) TriggerMailSync(ctx context.Context, req *courierv1.Tri
 // validateMailSettings normalizes connection settings and applies defaults:
 // the label falls back to the username, the port to the usual one for the
 // TLS mode, and an unspecified TLS mode means implicit TLS.
+// normalizeSendAsAddresses validates the extra addresses an account may send
+// from: each must parse as an email address; duplicates (case-insensitive)
+// and blanks are dropped. The bare address is kept.
+func normalizeSendAsAddresses(list []string) ([]string, error) {
+	out := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, raw := range list {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		a, err := mail.ParseAddress(raw)
+		if err != nil || strings.ContainsAny(a.Address, "\r\n") || strings.ContainsAny(a.Name, "\r\n") {
+			return nil, status.Errorf(codes.InvalidArgument, "send-as address %q is not a valid email address", raw)
+		}
+		key := strings.ToLower(a.Address)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, a.Address)
+	}
+	return out, nil
+}
+
 func validateMailSettings(label, host string, port int32, tlsMode courierv1.TlsMode, username string,
-	smtpHost string, smtpPort int32, smtpTLS courierv1.TlsMode) (store.MailAccountPatch, int32, error) {
+	smtpHost string, smtpPort int32, smtpTLS courierv1.TlsMode, displayName string, sendAs []string) (store.MailAccountPatch, int32, error) {
+	names, err := normalizeSendAsAddresses(sendAs)
+	if err != nil {
+		return store.MailAccountPatch{}, 0, err
+	}
+	displayName = strings.TrimSpace(displayName)
+	if strings.ContainsAny(displayName, "\r\n\x00") {
+		return store.MailAccountPatch{}, 0, status.Error(codes.InvalidArgument, "display_name must not contain line breaks")
+	}
 	p := store.MailAccountPatch{
 		Host: strings.TrimSpace(host), Username: strings.TrimSpace(username), Label: strings.TrimSpace(label),
 		SMTPHost: strings.TrimSpace(smtpHost), SMTPPort: smtpPort, SMTPTLSMode: int32(smtpTLS),
+		DisplayName: displayName, SendAsAddresses: names,
 	}
 	if p.Host == "" {
 		return p, 0, status.Error(codes.InvalidArgument, "imap_host is required")
@@ -688,14 +724,36 @@ func (c *MailController) SendMail(ctx context.Context, req *courierv1.SendMailRe
 	if strings.ContainsAny(req.GetSubject(), "\r\n") {
 		return nil, status.Error(codes.InvalidArgument, "subject must not contain line breaks")
 	}
-	from := strings.TrimSpace(acct.Email)
-	if from == "" {
-		from = strings.TrimSpace(acct.Username)
+	primary := strings.TrimSpace(acct.Email)
+	if primary == "" {
+		primary = strings.TrimSpace(acct.Username)
+	}
+	from := strings.TrimSpace(req.GetFromAddress())
+	explicitFrom := from != ""
+	if !explicitFrom {
+		from = primary
 	}
 	fromAddr, err := mail.ParseAddress(from)
 	if err != nil || strings.ContainsAny(fromAddr.Address, "\r\n") || strings.ContainsAny(fromAddr.Name, "\r\n") {
-		return nil, status.Error(codes.FailedPrecondition, "the mail account's username is not an email address, so it cannot send mail")
+		if !explicitFrom {
+			return nil, status.Error(codes.FailedPrecondition, "the mail account's username is not an email address, so it cannot send mail")
+		}
+		return nil, status.Errorf(codes.InvalidArgument, "from_address %q is not a valid email address", req.GetFromAddress())
 	}
+	// The chosen address must be the account's own or one of its configured
+	// send-as addresses.
+	allowed := strings.EqualFold(fromAddr.Address, primary)
+	for _, a := range acct.SendAsAddresses {
+		if strings.EqualFold(fromAddr.Address, a) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return nil, status.Errorf(codes.InvalidArgument, "%q is not a send-as address of this account", fromAddr.Address)
+	}
+	// The From display name comes from the account's sending identity.
+	fromAddr = &mail.Address{Name: strings.TrimSpace(acct.DisplayName), Address: fromAddr.Address}
 	var total int
 	atts := make([]mailsend.Attachment, 0, len(req.GetAttachments()))
 	for _, a := range req.GetAttachments() {
@@ -721,7 +779,7 @@ func (c *MailController) SendMail(ctx context.Context, req *courierv1.SendMailRe
 			return nil, status.Error(codes.FailedPrecondition, "cannot send from this Google account: this server has no Google token source")
 		}
 		tokens := c.Mail.Tokens
-		cfg.Username = from
+		cfg.Username = primary
 		cfg.OAuth2 = func(ctx context.Context) (string, error) { return tokens.AccessToken(ctx, acct.PasswordEnc) }
 	} else {
 		password, err := c.Mail.Secrets.Decrypt(acct.PasswordEnc)

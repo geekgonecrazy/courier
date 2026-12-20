@@ -43,6 +43,10 @@ export interface MailAccount {
   smtpHost: string;
   smtpPort: number;
   smtpTlsMode: TlsMode;
+  // Sending identity: From display name and extra addresses (aliases) the
+  // account may send from besides its username address.
+  displayName: string;
+  sendAsAddresses: string[];
   enabled: boolean;
   lastSyncAt: string | null;
   lastError: string;

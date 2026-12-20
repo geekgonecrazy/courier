@@ -177,11 +177,18 @@ type MailAccount struct {
 	// (imap.gmail.com → smtp.gmail.com, imap.* → smtp.*); an unspecified
 	// smtp_tls_mode defaults from the provider, and a zero smtp_port from the
 	// TLS mode (465, 587 or 25).
-	SmtpHost      string  `protobuf:"bytes,15,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
-	SmtpPort      int32   `protobuf:"varint,16,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
-	SmtpTlsMode   TlsMode `protobuf:"varint,17,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SmtpHost    string  `protobuf:"bytes,15,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort    int32   `protobuf:"varint,16,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode TlsMode `protobuf:"varint,17,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
+	// display_name is the sender's name in the From header of mail sent from
+	// this account; empty sends the address alone. send_as_addresses are
+	// additional addresses (aliases) mail may be sent from through this
+	// account besides its username address; they must be addresses the mail
+	// provider lets the account send as.
+	DisplayName     string   `protobuf:"bytes,18,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	SendAsAddresses []string `protobuf:"bytes,19,rep,name=send_as_addresses,json=sendAsAddresses,proto3" json:"send_as_addresses,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MailAccount) Reset() {
@@ -331,6 +338,20 @@ func (x *MailAccount) GetSmtpTlsMode() TlsMode {
 		return x.SmtpTlsMode
 	}
 	return TlsMode_TLS_MODE_UNSPECIFIED
+}
+
+func (x *MailAccount) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *MailAccount) GetSendAsAddresses() []string {
+	if x != nil {
+		return x.SendAsAddresses
+	}
+	return nil
 }
 
 // MailFolder is a mailbox on the IMAP server, named as the server reports it.
@@ -1209,11 +1230,15 @@ type CreateMailAccountRequest struct {
 	Disabled bool `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	// Outgoing mail (SMTP) settings. Empty/unspecified/0 picks the defaults
 	// for the IMAP host (see MailAccount).
-	SmtpHost      string  `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
-	SmtpPort      int32   `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
-	SmtpTlsMode   TlsMode `protobuf:"varint,10,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SmtpHost    string  `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort    int32   `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode TlsMode `protobuf:"varint,10,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
+	// Sending identity: display name and extra send-as addresses (see
+	// MailAccount).
+	DisplayName     string   `protobuf:"bytes,11,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	SendAsAddresses []string `protobuf:"bytes,12,rep,name=send_as_addresses,json=sendAsAddresses,proto3" json:"send_as_addresses,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateMailAccountRequest) Reset() {
@@ -1316,6 +1341,20 @@ func (x *CreateMailAccountRequest) GetSmtpTlsMode() TlsMode {
 	return TlsMode_TLS_MODE_UNSPECIFIED
 }
 
+func (x *CreateMailAccountRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *CreateMailAccountRequest) GetSendAsAddresses() []string {
+	if x != nil {
+		return x.SendAsAddresses
+	}
+	return nil
+}
+
 type CreateMailAccountResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Account       *MailAccount           `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
@@ -1375,11 +1414,15 @@ type UpdateMailAccountRequest struct {
 	Disabled bool `protobuf:"varint,8,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	// Outgoing mail (SMTP) settings; empty/unspecified/0 picks the defaults
 	// for the IMAP host (see MailAccount).
-	SmtpHost      string  `protobuf:"bytes,9,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
-	SmtpPort      int32   `protobuf:"varint,10,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
-	SmtpTlsMode   TlsMode `protobuf:"varint,11,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SmtpHost    string  `protobuf:"bytes,9,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort    int32   `protobuf:"varint,10,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode TlsMode `protobuf:"varint,11,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
+	// Sending identity: display name and extra send-as addresses (see
+	// MailAccount).
+	DisplayName     string   `protobuf:"bytes,12,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	SendAsAddresses []string `protobuf:"bytes,13,rep,name=send_as_addresses,json=sendAsAddresses,proto3" json:"send_as_addresses,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *UpdateMailAccountRequest) Reset() {
@@ -1487,6 +1530,20 @@ func (x *UpdateMailAccountRequest) GetSmtpTlsMode() TlsMode {
 		return x.SmtpTlsMode
 	}
 	return TlsMode_TLS_MODE_UNSPECIFIED
+}
+
+func (x *UpdateMailAccountRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *UpdateMailAccountRequest) GetSendAsAddresses() []string {
+	if x != nil {
+		return x.SendAsAddresses
+	}
+	return nil
 }
 
 type UpdateMailAccountResponse struct {
@@ -2899,7 +2956,12 @@ type SendMailRequest struct {
 	// The mail account to send from: its address is the From, its credentials
 	// (or Google tokens) log in to the account's SMTP server, and it is the
 	// account's Sent folder that receives the copy.
-	AccountId     int64 `protobuf:"varint,7,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AccountId int64 `protobuf:"varint,7,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// The address to send as: empty sends from the account's own address
+	// (username); otherwise it must be the username address or one of the
+	// account's send_as_addresses. The From display name is the account's
+	// display_name.
+	FromAddress   string `protobuf:"bytes,8,opt,name=from_address,json=fromAddress,proto3" json:"from_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2983,6 +3045,13 @@ func (x *SendMailRequest) GetAccountId() int64 {
 	return 0
 }
 
+func (x *SendMailRequest) GetFromAddress() string {
+	if x != nil {
+		return x.FromAddress
+	}
+	return ""
+}
+
 type SendMailResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3024,7 +3093,7 @@ var File_courier_v1_mail_proto protoreflect.FileDescriptor
 const file_courier_v1_mail_proto_rawDesc = "" +
 	"\n" +
 	"\x15courier/v1/mail.proto\x12\n" +
-	"courier.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1amcp/tools/v1/options.proto\"\xec\x04\n" +
+	"courier.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1amcp/tools/v1/options.proto\"\xbb\x05\n" +
 	"\vMailAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1b\n" +
@@ -3046,7 +3115,9 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\rmessage_count\x18\x0e \x01(\x03R\fmessageCount\x12\x1b\n" +
 	"\tsmtp_host\x18\x0f \x01(\tR\bsmtpHost\x12\x1b\n" +
 	"\tsmtp_port\x18\x10 \x01(\x05R\bsmtpPort\x127\n" +
-	"\rsmtp_tls_mode\x18\x11 \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"\x9f\x02\n" +
+	"\rsmtp_tls_mode\x18\x11 \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\x12!\n" +
+	"\fdisplay_name\x18\x12 \x01(\tR\vdisplayName\x12*\n" +
+	"\x11send_as_addresses\x18\x13 \x03(\tR\x0fsendAsAddresses\"\x9f\x02\n" +
 	"\n" +
 	"MailFolder\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
@@ -3127,7 +3198,7 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x15GetMailAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"K\n" +
 	"\x16GetMailAccountResponse\x121\n" +
-	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xe9\x02\n" +
+	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xb8\x03\n" +
 	"\x18CreateMailAccountRequest\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x1b\n" +
 	"\timap_host\x18\x02 \x01(\tR\bimapHost\x12\x1b\n" +
@@ -3139,9 +3210,11 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\tsmtp_host\x18\b \x01(\tR\bsmtpHost\x12\x1b\n" +
 	"\tsmtp_port\x18\t \x01(\x05R\bsmtpPort\x127\n" +
 	"\rsmtp_tls_mode\x18\n" +
-	" \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"N\n" +
+	" \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\x12!\n" +
+	"\fdisplay_name\x18\v \x01(\tR\vdisplayName\x12*\n" +
+	"\x11send_as_addresses\x18\f \x03(\tR\x0fsendAsAddresses\"N\n" +
 	"\x19CreateMailAccountResponse\x121\n" +
-	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xf9\x02\n" +
+	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xc8\x03\n" +
 	"\x18UpdateMailAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1b\n" +
@@ -3154,7 +3227,9 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\tsmtp_host\x18\t \x01(\tR\bsmtpHost\x12\x1b\n" +
 	"\tsmtp_port\x18\n" +
 	" \x01(\x05R\bsmtpPort\x127\n" +
-	"\rsmtp_tls_mode\x18\v \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"N\n" +
+	"\rsmtp_tls_mode\x18\v \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\x12!\n" +
+	"\fdisplay_name\x18\f \x01(\tR\vdisplayName\x12*\n" +
+	"\x11send_as_addresses\x18\r \x03(\tR\x0fsendAsAddresses\"N\n" +
 	"\x19UpdateMailAccountResponse\x121\n" +
 	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"*\n" +
 	"\x18DeleteMailAccountRequest\x12\x0e\n" +
@@ -3234,7 +3309,7 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x12SendMailAttachment\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x18\n" +
-	"\acontent\x18\x03 \x01(\fR\acontent\"\xd2\x01\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\"\xf5\x01\n" +
 	"\x0fSendMailRequest\x12\x0e\n" +
 	"\x02to\x18\x01 \x03(\tR\x02to\x12\x0e\n" +
 	"\x02cc\x18\x02 \x03(\tR\x02cc\x12\x10\n" +
@@ -3243,7 +3318,8 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12@\n" +
 	"\vattachments\x18\x06 \x03(\v2\x1e.courier.v1.SendMailAttachmentR\vattachments\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\a \x01(\x03R\taccountId\"\x12\n" +
+	"account_id\x18\a \x01(\x03R\taccountId\x12!\n" +
+	"\ffrom_address\x18\b \x01(\tR\vfromAddress\"\x12\n" +
 	"\x10SendMailResponse*_\n" +
 	"\aTlsMode\x12\x18\n" +
 	"\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x10\n" +

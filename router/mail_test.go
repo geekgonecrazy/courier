@@ -573,6 +573,92 @@ func TestMailAPISend(t *testing.T) {
 	if n := len(smtpSrv.Messages()); n != 1 {
 		t.Fatalf("SMTP server accepted %d messages after rejected requests, want 1", n)
 	}
+
+	// --- sending identity: display name and other send-as addresses ---
+	putAccount := func(displayName string, sendAs []string) (int, map[string]any) {
+		return call(t, client, srv.URL, cookies, "PUT", "/v1/mail/accounts/"+acctID, map[string]any{
+			"label": "Owner", "imapHost": "imap.example.test", "imapPort": 993, "tlsMode": "TLS_MODE_TLS",
+			"username": "owner@example.com",
+			"smtpHost": smtpSrv.Host(), "smtpPort": smtpSrv.Port(), "smtpTlsMode": "TLS_MODE_NONE",
+			"displayName": displayName, "sendAsAddresses": sendAs,
+		})
+	}
+	status, updated := putAccount("Aaron Ogle", []string{"alias@example.com", "ALIAS@example.com"})
+	if status != http.StatusOK {
+		t.Fatalf("update account identity: status %d body %v", status, updated)
+	}
+	u := nested(updated, "account")
+	if str(u, "displayName") != "Aaron Ogle" || fmt.Sprint(u["sendAsAddresses"]) != "[alias@example.com]" {
+		t.Fatalf("updated account identity = %v, want Aaron Ogle and one deduplicated alias", u)
+	}
+
+	sendFrom := func(fromAddress, subject, body string) (int, map[string]any) {
+		payload := map[string]any{
+			"accountId": acctID, "to": []string{"bob@example.com"}, "subject": subject, "body": body,
+		}
+		if fromAddress != "" {
+			payload["fromAddress"] = fromAddress
+		}
+		return call(t, client, srv.URL, cookies, "POST", "/v1/mail/send", payload)
+	}
+
+	// Sending as an alias: the envelope sender and the From header are the
+	// alias, with the account's display name.
+	status, sent = sendFrom("alias@example.com", "From alias", "Hi from the alias")
+	if status != http.StatusOK {
+		t.Fatalf("send as alias: status %d body %v", status, sent)
+	}
+	msgs = smtpSrv.Messages()
+	if len(msgs) != 2 {
+		t.Fatalf("SMTP server accepted %d messages, want 2", len(msgs))
+	}
+	if got := msgs[1]; got.From != "alias@example.com" {
+		t.Fatalf("alias envelope From = %q, want alias@example.com", got.From)
+	}
+	parsed, err = mail.ReadMessage(bytes.NewReader(msgs[1].Data))
+	if err != nil {
+		t.Fatalf("parse alias message: %v", err)
+	}
+	fromHeader, err := mail.ParseAddress(parsed.Header.Get("From"))
+	if err != nil || fromHeader.Name != "Aaron Ogle" || fromHeader.Address != "alias@example.com" {
+		t.Fatalf("alias From header = %q (%v), want Aaron Ogle <alias@example.com>", parsed.Header.Get("From"), err)
+	}
+
+	// Sending without fromAddress uses the account's own address, still
+	// with the display name.
+	status, sent = sendFrom("", "Default identity", "Hi from the account")
+	if status != http.StatusOK {
+		t.Fatalf("send default identity: status %d body %v", status, sent)
+	}
+	msgs = smtpSrv.Messages()
+	if len(msgs) != 3 || msgs[2].From != "owner@example.com" {
+		t.Fatalf("default identity messages = %d, envelope From = %q; want 3 and owner@example.com", len(msgs), msgs[2].From)
+	}
+	parsed, err = mail.ReadMessage(bytes.NewReader(msgs[2].Data))
+	if err != nil {
+		t.Fatalf("parse default identity message: %v", err)
+	}
+	fromHeader, err = mail.ParseAddress(parsed.Header.Get("From"))
+	if err != nil || fromHeader.Name != "Aaron Ogle" || fromHeader.Address != "owner@example.com" {
+		t.Fatalf("default From header = %q (%v), want Aaron Ogle <owner@example.com>", parsed.Header.Get("From"), err)
+	}
+
+	// An address that is neither the account's nor one of its send-as
+	// addresses is refused without reaching the SMTP server.
+	if status, res := sendFrom("other@example.com", "Nope", "Not allowed"); status != http.StatusBadRequest {
+		t.Fatalf("send as unlisted address: status %d body %v, want 400", status, res)
+	}
+	if n := len(smtpSrv.Messages()); n != 3 {
+		t.Fatalf("SMTP server accepted %d messages after unlisted-address attempt, want 3", n)
+	}
+
+	// Invalid identity settings are rejected on update.
+	if status, res := putAccount("Aaron", []string{"not an address"}); status != http.StatusBadRequest {
+		t.Fatalf("update with invalid send-as address: status %d body %v, want 400", status, res)
+	}
+	if status, res := putAccount("Aaron\r\nBcc: x@example.com", nil); status != http.StatusBadRequest {
+		t.Fatalf("update with line break in display name: status %d body %v, want 400", status, res)
+	}
 }
 
 func TestCalendarAPIEndToEnd(t *testing.T) {

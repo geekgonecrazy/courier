@@ -85,6 +85,8 @@ func mailAccountToProto(a *store.MailAccount) *courierv1.MailAccount {
 		SmtpHost:        smtp.Host,
 		SmtpPort:        smtp.Port,
 		SmtpTlsMode:     tlsModeToProto(smtp.TLS),
+		DisplayName:     a.DisplayName,
+		SendAsAddresses: append([]string(nil), a.SendAsAddresses...),
 		LastSyncAt:      tsFromPtr(a.LastSyncAt),
 		LastError:       a.LastError,
 		Syncing:         a.Syncing,

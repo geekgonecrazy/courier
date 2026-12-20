@@ -47,6 +47,9 @@ export interface MailAccountInput {
   smtpHost: string;
   smtpPort: number;
   smtpTlsMode: TlsMode;
+  // Sending identity: From display name and extra send-as addresses.
+  displayName: string;
+  sendAsAddresses: string[];
   // Sent once over the configured connection; the server encrypts it
   // immediately and never returns it. Empty on update = keep the stored one.
   password: string;
@@ -111,6 +114,7 @@ export const mail = {
   // is not an MCP tool).
   send: (input: {
     accountId: string;
+    fromAddress?: string;
     to: string[];
     cc?: string[];
     bcc?: string[];

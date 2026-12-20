@@ -9,15 +9,39 @@
   // happens on the server through that account's SMTP server. Sending is a
   // web-UI feature only: agents over MCP cannot call it.
 
+  type Identity = {
+    key: string;
+    accountId: string;
+    address: string;
+    label: string;
+  };
+
   export let accounts: MailAccount[] = [];
   export let defaultAccountId = '';
 
   const dispatch = createEventDispatcher<{ sent: string; cancel: void }>();
 
-  let accountId = defaultAccountId;
-  $: if (accounts.length > 0 && !accounts.some((a) => a.id === accountId)) {
-    const preferred = accounts.find((a) => a.id === defaultAccountId);
-    accountId = preferred ? preferred.id : accounts[0].id;
+  // One choice per send-as address of each account: the account's own
+  // username address plus any alternate addresses configured for it. The
+  // account's display name (if set) is shown with the address.
+  $: identities = accounts.flatMap((acct) => {
+    const addresses = [acct.username, ...(acct.sendAsAddresses ?? [])].filter(
+      (address, index, all) =>
+        address !== '' && all.findIndex((other) => other.toLowerCase() === address.toLowerCase()) === index
+    );
+    const name = (acct.displayName ?? '').trim();
+    return addresses.map((address) => ({
+      key: `${acct.id}|${address}`,
+      accountId: acct.id,
+      address,
+      label: `${acct.label}: ${name ? `${name} <${address}>` : address}`
+    }));
+  });
+
+  let identityKey = '';
+  $: if (identities.length > 0 && !identities.some((i) => i.key === identityKey)) {
+    const preferred = identities.find((i) => i.accountId === defaultAccountId) ?? identities[0];
+    identityKey = preferred.key;
   }
 
   let to = '';
@@ -63,8 +87,9 @@
     const toList = splitList(to);
     const ccList = splitList(cc);
     const bccList = splitList(bcc);
-    if (!accountId) {
-      error = 'Choose the account to send from.';
+    const identity = identities.find((i) => i.key === identityKey);
+    if (!identity) {
+      error = 'Choose the address to send from.';
       return;
     }
     if (toList.length + ccList.length + bccList.length === 0) {
@@ -82,7 +107,8 @@
         });
       }
       await mail.send({
-        accountId,
+        accountId: identity.accountId,
+        fromAddress: identity.address,
         to: toList,
         cc: ccList,
         bcc: bccList,
@@ -90,7 +116,7 @@
         body,
         attachments: files
       });
-      dispatch('sent', accountId);
+      dispatch('sent', identity.accountId);
     } catch (e) {
       error = e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Could not send the message.';
     } finally {
@@ -103,9 +129,9 @@
   <form on:submit|preventDefault={submit} class="stack">
     <div class="field">
       <label for="compose-from">From</label>
-      <select id="compose-from" bind:value={accountId} disabled={busy}>
-        {#each accounts as acct (acct.id)}
-          <option value={acct.id}>{acct.label} — {acct.username}</option>
+      <select id="compose-from" bind:value={identityKey} disabled={busy}>
+        {#each identities as identity (identity.key)}
+          <option value={identity.key}>{identity.label}</option>
         {/each}
       </select>
     </div>

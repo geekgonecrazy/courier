@@ -63,6 +63,13 @@ message MailAccount {
   string smtp_host = 15;
   int32 smtp_port = 16;
   TlsMode smtp_tls_mode = 17;
+  // display_name is the sender's name in the From header of mail sent from
+  // this account; empty sends the address alone. send_as_addresses are
+  // additional addresses (aliases) mail may be sent from through this
+  // account besides its username address; they must be addresses the mail
+  // provider lets the account send as.
+  string display_name = 18;
+  repeated string send_as_addresses = 19;
 }
 
 // MailFolder is a mailbox on the IMAP server, named as the server reports it.
@@ -184,6 +191,10 @@ message CreateMailAccountRequest {
   string smtp_host = 8;
   int32 smtp_port = 9;
   TlsMode smtp_tls_mode = 10;
+  // Sending identity: display name and extra send-as addresses (see
+  // MailAccount).
+  string display_name = 11;
+  repeated string send_as_addresses = 12;
 }
 message CreateMailAccountResponse {
   MailAccount account = 1;
@@ -206,6 +217,10 @@ message UpdateMailAccountRequest {
   string smtp_host = 9;
   int32 smtp_port = 10;
   TlsMode smtp_tls_mode = 11;
+  // Sending identity: display name and extra send-as addresses (see
+  // MailAccount).
+  string display_name = 12;
+  repeated string send_as_addresses = 13;
 }
 message UpdateMailAccountResponse {
   MailAccount account = 1;
@@ -382,5 +397,10 @@ message SendMailRequest {
   // (or Google tokens) log in to the account's SMTP server, and it is the
   // account's Sent folder that receives the copy.
   int64 account_id = 7;
+  // The address to send as: empty sends from the account's own address
+  // (username); otherwise it must be the username address or one of the
+  // account's send_as_addresses. The From display name is the account's
+  // display_name.
+  string from_address = 8;
 }
 message SendMailResponse {}

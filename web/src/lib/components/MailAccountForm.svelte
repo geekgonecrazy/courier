@@ -25,6 +25,8 @@
   let smtpHost = '';
   let smtpPort = 587;
   let smtpTlsMode: TlsMode = 'TLS_MODE_STARTTLS';
+  let displayName = '';
+  let sendAsInput = '';
   let disabled = false;
   let busy = false;
   let error = '';
@@ -78,6 +80,8 @@
       !account.smtpTlsMode || account.smtpTlsMode === 'TLS_MODE_UNSPECIFIED'
         ? 'TLS_MODE_STARTTLS'
         : account.smtpTlsMode;
+    displayName = account.displayName ?? '';
+    sendAsInput = (account.sendAsAddresses ?? []).join('\n');
     disabled = !account.enabled;
     preset = account.imapHost === 'imap.mail.me.com' ? 'icloud' : account.imapHost === 'imap.gmail.com' ? 'gmail' : 'other';
   }
@@ -116,6 +120,11 @@
         smtpHost: smtpHost.trim(),
         smtpPort,
         smtpTlsMode,
+        displayName: displayName.trim(),
+        sendAsAddresses: sendAsInput
+          .split(/[\n,;]+/)
+          .map((s) => s.trim())
+          .filter((s) => s !== ''),
         disabled
       };
       if (!input.imapHost) throw new Error('IMAP server is required.');
@@ -224,6 +233,19 @@
       </div>
       <div class="help">
         Used when sending from the web UI. Leave the server blank to derive it from the IMAP host.
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">Sending identity</span>
+      <label for="mail-display-name">Display name</label>
+      <input id="mail-display-name" type="text" bind:value={displayName} placeholder="Your name" autocomplete="name" />
+      <div class="help">Shown as the sender's name on mail sent from this account (optional).</div>
+      <label for="mail-send-as" style="margin-top: 0.6rem;">Other addresses you can send as</label>
+      <textarea id="mail-send-as" rows="2" bind:value={sendAsInput} placeholder="alias@example.com"></textarea>
+      <div class="help">
+        One address per line (or comma-separated). The username above is always allowed; these are extra
+        addresses (aliases) the provider lets this account send as.
       </div>
     </div>
 

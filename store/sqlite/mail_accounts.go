@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -13,12 +14,36 @@ import (
 type mailAccountStore struct{ db *sql.DB }
 
 const mailAccountCols = `id, user_id, label, imap_host, imap_port, tls_mode,
-	smtp_host, smtp_port, smtp_tls_mode, username, password_enc,
+	smtp_host, smtp_port, smtp_tls_mode, display_name, send_as_addresses, username, password_enc,
 	email, auth_type, google_link, enabled,
 	initial_sync_done, syncing, last_sync_at, last_error, created_at,
 	(SELECT COUNT(*) FROM mail_folders f WHERE f.account_id = mail_accounts.id AND f.present = 1),
 	(SELECT COUNT(*) FROM mail_messages m JOIN mail_folders f ON m.folder_id = f.id
 		WHERE f.account_id = mail_accounts.id AND m.present = 1)`
+
+// marshalStrings stores a list of strings as a JSON array (never NULL).
+func marshalStrings(list []string) string {
+	if len(list) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+// decodeStrings reads a JSON array of strings; anything else is empty.
+func decodeStrings(s string) []string {
+	if s == "" || s == "null" {
+		return nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return nil
+	}
+	return out
+}
 
 func scanMailAccount(row interface{ Scan(...any) error }) (*store.MailAccount, error) {
 	var (
@@ -26,8 +51,9 @@ func scanMailAccount(row interface{ Scan(...any) error }) (*store.MailAccount, e
 		enabled, initial, syncing, lastSync sql.NullInt64
 		created                             int64
 	)
+	var sendAs string
 	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.Host, &a.Port, &a.TLSMode,
-		&a.SMTPHost, &a.SMTPPort, &a.SMTPTLSMode, &a.Username, &a.PasswordEnc,
+		&a.SMTPHost, &a.SMTPPort, &a.SMTPTLSMode, &a.DisplayName, &sendAs, &a.Username, &a.PasswordEnc,
 		&a.Email, &a.AuthType, &a.GoogleLink, &enabled, &initial, &syncing, &lastSync, &a.LastError, &created,
 		&a.FolderCount, &a.MessageCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -35,6 +61,7 @@ func scanMailAccount(row interface{ Scan(...any) error }) (*store.MailAccount, e
 		}
 		return nil, err
 	}
+	a.SendAsAddresses = decodeStrings(sendAs)
 	a.Enabled = enabled.Int64 != 0
 	a.InitialSyncDone = initial.Int64 != 0
 	a.Syncing = syncing.Int64 != 0
@@ -102,11 +129,12 @@ func (s *mailAccountStore) Create(ctx context.Context, a *store.MailAccount) (in
 	defer trackDBOp("insert", "mail_accounts", "Create")()
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO mail_accounts(user_id, label, imap_host, imap_port, tls_mode,
-			smtp_host, smtp_port, smtp_tls_mode, username, password_enc,
+			smtp_host, smtp_port, smtp_tls_mode, display_name, send_as_addresses, username, password_enc,
 			email, auth_type, google_link, enabled, initial_sync_done, syncing, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
 		a.UserID, a.Label, a.Host, a.Port, a.TLSMode,
-		a.SMTPHost, a.SMTPPort, a.SMTPTLSMode, a.Username, a.PasswordEnc,
+		a.SMTPHost, a.SMTPPort, a.SMTPTLSMode, a.DisplayName, marshalStrings(a.SendAsAddresses),
+		a.Username, a.PasswordEnc,
 		a.Email, int32(a.AuthType), a.GoogleLink, a.Enabled, a.CreatedAt.Unix())
 	if err != nil {
 		return 0, fmt.Errorf("insert mail_account: %w", err)
@@ -121,18 +149,20 @@ func (s *mailAccountStore) Update(ctx context.Context, userID, id int64, p store
 	if p.PasswordEnc != "" {
 		res, err = s.db.ExecContext(ctx, `
 			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?,
-				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, username = ?,
-				enabled = ?, password_enc = ?
+				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, display_name = ?, send_as_addresses = ?,
+				username = ?, enabled = ?, password_enc = ?
 			WHERE id = ? AND user_id = ?`,
 			p.Label, p.Host, p.Port, p.TLSMode, p.SMTPHost, p.SMTPPort, p.SMTPTLSMode,
+			p.DisplayName, marshalStrings(p.SendAsAddresses),
 			p.Username, p.Enabled, p.PasswordEnc, id, userID)
 	} else {
 		res, err = s.db.ExecContext(ctx, `
 			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?,
-				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, username = ?,
-				enabled = ?
+				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, display_name = ?, send_as_addresses = ?,
+				username = ?, enabled = ?
 			WHERE id = ? AND user_id = ?`,
 			p.Label, p.Host, p.Port, p.TLSMode, p.SMTPHost, p.SMTPPort, p.SMTPTLSMode,
+			p.DisplayName, marshalStrings(p.SendAsAddresses),
 			p.Username, p.Enabled, id, userID)
 	}
 	if err != nil {
