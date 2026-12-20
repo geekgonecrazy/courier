@@ -639,3 +639,49 @@ func TestSearchByFolder(t *testing.T) {
 		t.Fatalf("paged folder search page 2 = %v, next %v, err %v", subjects(hits), next, err)
 	}
 }
+
+func TestListOrdersByArrivalNotUID(t *testing.T) {
+	st, u := openTestStore(t)
+	ctx := context.Background()
+	_, folder := seedMail(t, st, u)
+	// UIDs are deliberately the reverse of arrival order, as in mailboxes
+	// whose UID space does not follow arrival (iCloud's "Business").
+	arrived := map[uint32]time.Time{
+		1: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), // newest arrival, lowest UID
+		2: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC),
+		3: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC), // oldest arrival, highest UID
+	}
+	for uid, at := range map[uint32]string{1: "Newest", 2: "Middle", 3: "Oldest"} {
+		m := msg(folder, uid, at, "body", false)
+		m.InternalAt = arrived[uid]
+		if err := st.MailMessages().Upsert(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subjects := func(msgs []*store.MailMessage) []string {
+		out := make([]string, 0, len(msgs))
+		for _, m := range msgs {
+			out = append(out, m.Subject)
+		}
+		return out
+	}
+
+	// Newest first by arrival date, not by UID.
+	msgs, next, err := st.MailMessages().List(ctx, u.ID, store.MessageListFilter{FolderID: folder.ID, Limit: 2})
+	if err != nil || fmt.Sprint(subjects(msgs)) != "[Newest Middle]" || next == nil || *next != 2 {
+		t.Fatalf("list page 1 = %v, next %v, err %v; want [Newest Middle]", subjects(msgs), next, err)
+	}
+	msgs, next, err = st.MailMessages().List(ctx, u.ID, store.MessageListFilter{FolderID: folder.ID, Limit: 2, Offset: 2})
+	if err != nil || fmt.Sprint(subjects(msgs)) != "[Oldest]" || next != nil {
+		t.Fatalf("list page 2 = %v, next %v, err %v; want [Oldest]", subjects(msgs), next, err)
+	}
+
+	// Unread-only keeps the same order.
+	seenMsgs, _, err := st.MailMessages().List(ctx, u.ID, store.MessageListFilter{FolderID: folder.ID, UnreadOnly: true})
+	if err != nil || len(seenMsgs) != 3 {
+		t.Fatalf("unread list = %v (%v)", subjects(seenMsgs), err)
+	}
+	if fmt.Sprint(subjects(seenMsgs)) != "[Newest Middle Oldest]" {
+		t.Fatalf("unread list order = %v, want [Newest Middle Oldest]", subjects(seenMsgs))
+	}
+}

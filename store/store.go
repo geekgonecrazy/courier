@@ -352,8 +352,9 @@ type MessageSearchFilter struct {
 }
 
 type MailMessageStore interface {
-	// List returns one page of present messages, newest first (by UID), and
-	// the offset for the next page (nil when this is the last page).
+	// List returns one page of present messages, newest first by arrival
+	// date (INTERNALDATE), and the offset for the next page (nil when this is
+	// the last page).
 	List(ctx context.Context, userID int64, f MessageListFilter) ([]*MailMessage, *int32, error)
 	// Search returns one page of present messages matching the filter,
 	// newest first, and the offset for the next page (nil when this is the

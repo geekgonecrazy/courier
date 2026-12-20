@@ -1822,7 +1822,7 @@ func (x *ListMailFoldersResponse) GetFolders() []*MailFolder {
 }
 
 // ListMailMessagesRequest pages through a folder's present messages, newest
-// first (by UID, which is arrival order).
+// first by arrival date (INTERNALDATE).
 type ListMailMessagesRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	FolderId   int64                  `protobuf:"varint,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`

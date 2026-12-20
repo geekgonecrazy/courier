@@ -224,7 +224,7 @@ message ListMailFoldersResponse {
 }
 
 // ListMailMessagesRequest pages through a folder's present messages, newest
-// first (by UID, which is arrival order).
+// first by arrival date (INTERNALDATE).
 message ListMailMessagesRequest {
   int64 folder_id = 1;
   bool unread_only = 2;

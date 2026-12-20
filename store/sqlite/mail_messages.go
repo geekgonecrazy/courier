@@ -136,8 +136,12 @@ func (s *mailMessageStore) List(ctx context.Context, userID int64, f store.Messa
 	if f.UnreadOnly {
 		q += ` AND seen = 0`
 	}
-	// Fetch one extra row to learn whether another page exists.
-	q += ` ORDER BY uid DESC LIMIT ? OFFSET ?`
+	// Newest first by the arrival date the server gave each message
+	// (INTERNALDATE), not by UID: some mailboxes have UIDs that do not
+	// follow arrival order (iCloud's "Business" does not), and ordering
+	// by UID showed their oldest messages first. Fetch one extra row to
+	// learn whether another page exists.
+	q += ` ORDER BY internal_at DESC, uid DESC, id DESC LIMIT ? OFFSET ?`
 	args = append(args, f.Limit+1, f.Offset)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -239,7 +243,7 @@ func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.Mes
 			args = append(args, id)
 		}
 	}
-	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ? OFFSET ?`
+	q += ` ORDER BY m.internal_at DESC, m.uid DESC, m.id DESC LIMIT ? OFFSET ?`
 	// Fetch one extra row to learn whether another page exists.
 	args = append(args, limit+1, offset)
 
