@@ -281,15 +281,23 @@ message MoveMailMessageResponse {
 }
 
 // SearchMailMessagesRequest runs a full-text search over subjects,
-// participants and plain-text bodies of present messages.
+// participants and plain-text bodies of present messages, optionally
+// narrowed by sender and recipient.
 message SearchMailMessagesRequest {
   // Search terms, space separated. Terms match by prefix (whole words and
   // beginnings of words), across every present message unless account_id
-  // narrows the search.
+  // narrows the search. May be empty when from or to is given.
   string query = 1;
   int64 account_id = 2;
   // Maximum results; defaults to 50, capped at 200.
   int32 limit = 3;
+  // Only messages from a sender whose address or display name contains this
+  // text (case-insensitive). May be combined with query and to.
+  string from = 4 [(mcp.tools.v1.field) = {description: "Only messages from this sender: matches the address or display name, case-insensitively."}];
+  // Only messages with a recipient (To or Cc) whose address or display name
+  // contains this text (case-insensitive). May be combined with query and
+  // from.
+  string to = 5 [(mcp.tools.v1.field) = {description: "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively."}];
 }
 message SearchMailMessagesResponse {
   repeated MailMessageSummary messages = 1;

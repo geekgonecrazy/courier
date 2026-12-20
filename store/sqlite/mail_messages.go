@@ -165,23 +165,55 @@ func (s *mailMessageStore) List(ctx context.Context, userID int64, f store.Messa
 	return out, next, nil
 }
 
-func (s *mailMessageStore) Search(ctx context.Context, userID int64, query string, accountID int64, limit int32) ([]*store.MailMessage, error) {
+// likeEscaper escapes the LIKE wildcards so user input matches literally
+// (the ESCAPE '\' clause is set on the generated conditions).
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// likeContains is the LIKE pattern matching s as a substring, case-insensitively
+// for ASCII (SQLite's LIKE folds ASCII letters; addresses and names are
+// mostly ASCII and the stored JSON keeps the original case).
+func likeContains(s string) string {
+	return "%" + likeEscaper.Replace(strings.ToLower(strings.TrimSpace(s))) + "%"
+}
+
+func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.MessageSearchFilter) ([]*store.MailMessage, error) {
 	defer trackDBOp("select", "mail_fts", "Search")()
-	match := BuildSearchQuery(query, 8)
-	if match == "" {
+	match := BuildSearchQuery(f.Query, 8)
+	from := strings.TrimSpace(f.From)
+	to := strings.TrimSpace(f.To)
+	if match == "" && from == "" && to == "" {
 		return nil, nil
 	}
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	q := `SELECT ` + prefixCols("m", summaryCols) + ` FROM mail_fts
-		JOIN mail_messages m ON m.id = mail_fts.rowid
-		WHERE mail_fts MATCH ? AND m.present = 1
-		  AND m.account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`
-	args := []any{match, userID}
-	if accountID != 0 {
+	var q string
+	var args []any
+	if match != "" {
+		q = `SELECT ` + prefixCols("m", summaryCols) + ` FROM mail_fts
+			JOIN mail_messages m ON m.id = mail_fts.rowid
+			WHERE mail_fts MATCH ? AND m.present = 1
+			  AND m.account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`
+		args = []any{match, userID}
+	} else {
+		q = `SELECT ` + prefixCols("m", summaryCols) + ` FROM mail_messages m
+			WHERE m.present = 1
+			  AND m.account_id IN (SELECT id FROM mail_accounts WHERE user_id = ?)`
+		args = []any{userID}
+	}
+	if from != "" {
+		q += ` AND lower(m.from_json) LIKE ? ESCAPE '\'`
+		args = append(args, likeContains(from))
+	}
+	if to != "" {
+		pattern := likeContains(to)
+		q += ` AND (lower(m.to_json) LIKE ? ESCAPE '\' OR lower(m.cc_json) LIKE ? ESCAPE '\')`
+		args = append(args, pattern, pattern)
+	}
+	if f.AccountID != 0 {
 		q += ` AND m.account_id = ?`
-		args = append(args, accountID)
+		args = append(args, f.AccountID)
 	}
 	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ?`
 	args = append(args, limit)

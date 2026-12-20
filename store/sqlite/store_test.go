@@ -116,13 +116,13 @@ func TestMessagesListSearchAndFlags(t *testing.T) {
 	}{
 		{"invoice", 5}, {"invo", 5}, {"PAY", 5}, {"invoice 3", 1}, {"alice", 5}, {"nothing", 0}, {"", 0},
 	} {
-		hits, err := st.MailMessages().Search(ctx, u.ID, tc.q, 0, 10)
+		hits, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: tc.q, Limit: 10})
 		if err != nil || len(hits) != tc.want {
 			t.Errorf("search %q = %d hits (%v), want %d", tc.q, len(hits), err, tc.want)
 		}
 	}
 	// Scoped to a (nonexistent) account.
-	if hits, _ := st.MailMessages().Search(ctx, u.ID, "invoice", acct.ID+99, 10); len(hits) != 0 {
+	if hits, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice", AccountID: acct.ID + 99, Limit: 10}); len(hits) != 0 {
 		t.Fatal("account filter ignored")
 	}
 
@@ -161,7 +161,7 @@ func TestMessagesListSearchAndFlags(t *testing.T) {
 	if folders[0].TotalCount != 4 || folders[0].UnreadCount != 1 {
 		t.Fatalf("after flag changes = %+v", folders[0])
 	}
-	if hits, _ := st.MailMessages().Search(ctx, u.ID, "invoice 1", 0, 10); len(hits) != 0 {
+	if hits, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice 1", Limit: 10}); len(hits) != 0 {
 		t.Fatal("absent message still found by search")
 	}
 	if _, err := st.MailMessages().Get(ctx, u.ID, unread[len(unread)-1].ID); err == nil {
@@ -433,5 +433,83 @@ func TestRelocateKeepsIDAndRemovesDuplicate(t *testing.T) {
 
 	if err := st.MailMessages().Relocate(ctx, 999999, folders[1].ID, 5, 9); err == nil {
 		t.Fatal("relocating a message that does not exist succeeded")
+	}
+}
+
+func TestSearchBySenderAndRecipient(t *testing.T) {
+	st, u := openTestStore(t)
+	ctx := context.Background()
+	acct, folder := seedMail(t, st, u)
+
+	type addr = store.MailAddress
+	seed := []struct {
+		uid     uint32
+		from    addr
+		to, cc  []addr
+		subject string
+		body    string
+	}{
+		{1, addr{"Alice Example", "alice@example.com"}, []addr{{"Rita", "rita@example.com"}}, nil, "Invoice one", "please pay"},
+		{2, addr{"Bob Builder", "bob@builder.test"}, []addr{{"Carol", "carol@example.com"}}, []addr{{"Rita", "rita@example.com"}}, "Invoice two", "please pay"},
+		{3, addr{"Rita", "rita@example.com"}, []addr{{"Alice Example", "alice@example.com"}}, nil, "Re: invoice", "already paid"},
+		{4, addr{"Eve", "eve@100%real.test"}, []addr{{"Bob", "bob@builder.test"}}, nil, "Lunch", "off topic"},
+	}
+	for _, s := range seed {
+		m := msg(folder, s.uid, s.subject, s.body, true)
+		from := s.from
+		m.From, m.To, m.Cc = &from, s.to, s.cc
+		m.Participants = ""
+		if err := st.MailMessages().Upsert(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	subjects := func(msgs []*store.MailMessage) []string {
+		out := make([]string, 0, len(msgs))
+		for _, m := range msgs {
+			out = append(out, m.Subject)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		f    store.MessageSearchFilter
+		want []string
+	}{
+		{"from matches sender only, newest first", store.MessageSearchFilter{From: "alice"}, []string{"Invoice one"}},
+		{"from is case-insensitive on address", store.MessageSearchFilter{From: "ALICE@Example.com"}, []string{"Invoice one"}},
+		{"from matches display name and domain", store.MessageSearchFilter{From: "builder.test"}, []string{"Invoice two"}},
+		{"to matches recipient, not sender", store.MessageSearchFilter{To: "alice"}, []string{"Re: invoice"}},
+		{"to includes Cc recipients", store.MessageSearchFilter{To: "rita"}, []string{"Invoice two", "Invoice one"}},
+		{"from and to combine", store.MessageSearchFilter{From: "alice", To: "rita"}, []string{"Invoice one"}},
+		{"from with full-text query", store.MessageSearchFilter{Query: "invoice", From: "alice"}, []string{"Invoice one"}},
+		{"to with full-text query", store.MessageSearchFilter{Query: "paid", To: "alice"}, []string{"Re: invoice"}},
+		{"LIKE wildcards are literal (%)", store.MessageSearchFilter{From: "100%real"}, []string{"Lunch"}},
+		{"LIKE wildcards are literal (_)", store.MessageSearchFilter{To: "e_ample"}, nil},
+		{"no filters finds nothing", store.MessageSearchFilter{}, nil},
+		{"limit applies", store.MessageSearchFilter{To: "rita", Limit: 1}, []string{"Invoice two"}},
+		{"account filter applies", store.MessageSearchFilter{From: "alice", AccountID: acct.ID + 99}, nil},
+	} {
+		if tc.f.Limit == 0 {
+			tc.f.Limit = 10
+		}
+		hits, err := st.MailMessages().Search(ctx, u.ID, tc.f)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		got := subjects(hits)
+		if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// Another user's search sees none of these messages.
+	other, err := st.Users().Create(ctx, "someone@example.com", "h", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits, err := st.MailMessages().Search(ctx, other.ID, store.MessageSearchFilter{From: "alice", Limit: 10}); err != nil || len(hits) != 0 {
+		t.Fatalf("other user's search = %v (%v)", subjects(hits), err)
 	}
 }

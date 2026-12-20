@@ -164,8 +164,7 @@ service MailService {
     option (google.api.http) = { get: "/v1/mail/messages:search" };
     option (mcp.tools.v1.method) = {
       scope: "read"
-      required: ["query"]
-      description: "Full-text search over subjects, participants and plain-text bodies of current mail. Terms match by prefix; restrict to one account with account_id."
+      description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account; results are newest first."
     };
   }
 

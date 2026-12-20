@@ -480,8 +480,8 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.GetQuery()) == "" {
-		return nil, status.Error(codes.InvalidArgument, "query is required")
+	if strings.TrimSpace(req.GetQuery()) == "" && strings.TrimSpace(req.GetFrom()) == "" && strings.TrimSpace(req.GetTo()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "query, from, or to is required")
 	}
 	limit := req.GetLimit()
 	if limit <= 0 {
@@ -490,7 +490,10 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	if limit > maxPageSize {
 		limit = maxPageSize
 	}
-	msgs, err := c.Store.MailMessages().Search(ctx, uid, req.GetQuery(), req.GetAccountId(), limit)
+	msgs, err := c.Store.MailMessages().Search(ctx, uid, store.MessageSearchFilter{
+		Query: req.GetQuery(), From: req.GetFrom(), To: req.GetTo(),
+		AccountID: req.GetAccountId(), Limit: limit,
+	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "search: %v", err)
 	}

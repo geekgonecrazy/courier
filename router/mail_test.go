@@ -304,6 +304,17 @@ func TestMailAPIEndToEnd(t *testing.T) {
 	if status, _ := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?query=%20", nil); status != http.StatusBadRequest {
 		t.Fatalf("empty search: status %d, want 400", status)
 	}
+	// Sender and recipient filters work through the REST surface too,
+	// without a full-text query.
+	status, fromHits := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?from=bob@example.com", nil)
+	if status != http.StatusOK || len(fromHits["messages"].([]any)) != 1 ||
+		str(fromHits["messages"].([]any)[0].(map[string]any), "subject") != "HTML invoice" {
+		t.Fatalf("search from: status %d body %v", status, fromHits)
+	}
+	status, toHits := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?to=rita%40example.com&limit=2", nil)
+	if status != http.StatusOK || len(toHits["messages"].([]any)) != 2 {
+		t.Fatalf("search to: status %d body %v", status, toHits)
+	}
 
 	// --- test connection ---
 	status, tested := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":test", map[string]any{})
@@ -543,6 +554,32 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 	hits, isErr := toolResult(t, out)
 	if isErr || len(hits["messages"].([]any)) != 1 {
 		t.Fatalf("search_mail_messages: isErr=%v %v", isErr, hits)
+	}
+	// Sender and recipient filters, with and without the full-text query.
+	for _, args := range []string{
+		`{"from":"ALICE@example.com","query":"invoice 2"}`,
+		`{"to":"rita@example.com","query":"invoice 2"}`,
+		`{"from":"alice@example.com","to":"rita@example.com"}`,
+	} {
+		out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"search_mail_messages","arguments":`+args+`}`)
+		filtered, isErr := toolResult(t, out)
+		want := 1
+		if strings.Contains(args, `"to":"rita@example.com"}`) { // filter only: every synced message is to rita
+			want = 5
+		}
+		if isErr || len(filtered["messages"].([]any)) != want {
+			t.Fatalf("search_mail_messages %s: isErr=%v got %d messages, want %d (%v)", args, isErr, len(filtered["messages"].([]any)), want, filtered)
+		}
+	}
+	// A filter matching nothing is an empty result, not an error; no filter
+	// at all is an error the model can correct.
+	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"search_mail_messages","arguments":{"from":"nobody@example.com"}}`)
+	if none, isErr := toolResult(t, out); isErr || none["messages"] != nil {
+		t.Fatalf("search_mail_messages unmatched from: isErr=%v %v", isErr, none)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"search_mail_messages","arguments":{}}`)
+	if _, isErr := toolResult(t, out); !isErr {
+		t.Fatalf("search_mail_messages with no filter succeeded: %v", out)
 	}
 	out = mcpCall(t, client, srv.URL, access, "tools/call",
 		fmt.Sprintf(`{"name":"get_mail_message","arguments":{"id":%q}}`, hits["messages"].([]any)[0].(map[string]any)["id"]))

@@ -327,13 +327,29 @@ type MessageListFilter struct {
 	Offset     int32
 }
 
+// MessageSearchFilter selects messages for full-text and sender/recipient
+// search. At least one of Query, From or To must be set.
+type MessageSearchFilter struct {
+	// Query is free text matched by prefix against subjects, participants
+	// and plain-text bodies.
+	Query string
+	// From matches the sender's address or display name, case-insensitive
+	// substring.
+	From string
+	// To matches a recipient's (To or Cc) address or display name,
+	// case-insensitive substring.
+	To        string
+	AccountID int64
+	Limit     int32
+}
+
 type MailMessageStore interface {
 	// List returns one page of present messages, newest first (by UID), and
 	// the offset for the next page (nil when this is the last page).
 	List(ctx context.Context, userID int64, f MessageListFilter) ([]*MailMessage, *int32, error)
-	// Search runs a full-text query over present messages, newest first.
+	// Search returns present messages matching the filter, newest first.
 	// accountID == 0 searches all of the user's accounts.
-	Search(ctx context.Context, userID int64, query string, accountID int64, limit int32) ([]*MailMessage, error)
+	Search(ctx context.Context, userID int64, f MessageSearchFilter) ([]*MailMessage, error)
 	// Get loads a present message with its text and HTML bodies (no raw).
 	Get(ctx context.Context, userID, id int64) (*MailMessage, error)
 	// GetForSync loads a message by id without an ownership check.

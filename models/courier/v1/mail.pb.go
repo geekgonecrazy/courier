@@ -2401,16 +2401,24 @@ func (x *MoveMailMessageResponse) GetMessage() *MailMessageSummary {
 }
 
 // SearchMailMessagesRequest runs a full-text search over subjects,
-// participants and plain-text bodies of present messages.
+// participants and plain-text bodies of present messages, optionally
+// narrowed by sender and recipient.
 type SearchMailMessagesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Search terms, space separated. Terms match by prefix (whole words and
 	// beginnings of words), across every present message unless account_id
-	// narrows the search.
+	// narrows the search. May be empty when from or to is given.
 	Query     string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
 	AccountId int64  `protobuf:"varint,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// Maximum results; defaults to 50, capped at 200.
-	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Only messages from a sender whose address or display name contains this
+	// text (case-insensitive). May be combined with query and to.
+	From string `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`
+	// Only messages with a recipient (To or Cc) whose address or display name
+	// contains this text (case-insensitive). May be combined with query and
+	// from.
+	To            string `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2464,6 +2472,20 @@ func (x *SearchMailMessagesRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *SearchMailMessagesRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *SearchMailMessagesRequest) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
 }
 
 type SearchMailMessagesResponse struct {
@@ -2867,12 +2889,14 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x122\n" +
 	"\x15destination_folder_id\x18\x02 \x01(\x03R\x13destinationFolderId\"S\n" +
 	"\x17MoveMailMessageResponse\x128\n" +
-	"\amessage\x18\x01 \x01(\v2\x1e.courier.v1.MailMessageSummaryR\amessage\"f\n" +
+	"\amessage\x18\x01 \x01(\v2\x1e.courier.v1.MailMessageSummaryR\amessage\"\xd6\x02\n" +
 	"\x19SearchMailMessagesRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x02 \x01(\x03R\taccountId\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"X\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12r\n" +
+	"\x04from\x18\x04 \x01(\tB^\xca\xf3\x18Z\x12XOnly messages from this sender: matches the address or display name, case-insensitively.R\x04from\x12z\n" +
+	"\x02to\x18\x05 \x01(\tBj\xca\xf3\x18f\x12dOnly messages to this recipient (To or Cc): matches the address or display name, case-insensitively.R\x02to\"X\n" +
 	"\x1aSearchMailMessagesResponse\x12:\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\"m\n" +
 	"\x12SendMailAttachment\x12\x1a\n" +

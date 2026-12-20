@@ -607,11 +607,12 @@ var searchMailMessagesSchema = map[string]any{
 	"additionalProperties": false,
 	"properties": map[string]any{
 		"accountId": map[string]any{"type": "integer"},
+		"from":      map[string]any{"description": "Only messages from this sender: matches the address or display name, case-insensitively.", "type": "string"},
 		"limit":     map[string]any{"type": "integer"},
 		"query":     map[string]any{"type": "string"},
+		"to":        map[string]any{"description": "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively.", "type": "string"},
 	},
-	"required": []string{"query"},
-	"type":     "object",
+	"type": "object",
 }
 
 // searchMailMessagesTool registers the search_mail_messages tool backed by MailService.SearchMailMessages.
@@ -645,7 +646,7 @@ func searchMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCP
 	}
 	server.AddTool(&mcp.Tool{
 		Name:        "search_mail_messages",
-		Description: "Full-text search over subjects, participants and plain-text bodies of current mail. Terms match by prefix; restrict to one account with account_id.",
+		Description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account; results are newest first.",
 		InputSchema: searchMailMessagesSchema,
 	}, handler)
 	schemas["search_mail_messages"] = searchMailMessagesSchema

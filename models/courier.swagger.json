@@ -1188,7 +1188,7 @@
         "parameters": [
           {
             "name": "query",
-            "description": "Search terms, space separated. Terms match by prefix (whole words and\nbeginnings of words), across every present message unless account_id\nnarrows the search.",
+            "description": "Search terms, space separated. Terms match by prefix (whole words and\nbeginnings of words), across every present message unless account_id\nnarrows the search. May be empty when from or to is given.",
             "in": "query",
             "required": false,
             "type": "string"
@@ -1207,6 +1207,20 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          },
+          {
+            "name": "from",
+            "description": "Only messages from a sender whose address or display name contains this\ntext (case-insensitive). May be combined with query and to.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "to",
+            "description": "Only messages with a recipient (To or Cc) whose address or display name\ncontains this text (case-insensitive). May be combined with query and\nfrom.",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
