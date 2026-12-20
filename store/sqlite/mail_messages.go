@@ -176,17 +176,21 @@ func likeContains(s string) string {
 	return "%" + likeEscaper.Replace(strings.ToLower(strings.TrimSpace(s))) + "%"
 }
 
-func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.MessageSearchFilter) ([]*store.MailMessage, error) {
+func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.MessageSearchFilter) ([]*store.MailMessage, *int32, error) {
 	defer trackDBOp("select", "mail_fts", "Search")()
 	match := BuildSearchQuery(f.Query, 8)
 	from := strings.TrimSpace(f.From)
 	to := strings.TrimSpace(f.To)
 	if match == "" && from == "" && to == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
 	}
 	var q string
 	var args []any
@@ -215,23 +219,33 @@ func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.Mes
 		q += ` AND m.account_id = ?`
 		args = append(args, f.AccountID)
 	}
-	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ?`
-	args = append(args, limit)
+	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ? OFFSET ?`
+	// Fetch one extra row to learn whether another page exists.
+	args = append(args, limit+1, offset)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("search: %w", err)
+		return nil, nil, fmt.Errorf("search: %w", err)
 	}
 	defer rows.Close()
 	var out []*store.MailMessage
 	for rows.Next() {
 		m := &store.MailMessage{}
 		if err := scanMessage(rows, m); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var next *int32
+	if int32(len(out)) > limit {
+		out = out[:limit]
+		n := offset + limit
+		next = &n
+	}
+	return out, next, nil
 }
 
 func (s *mailMessageStore) Get(ctx context.Context, userID, id int64) (*store.MailMessage, error) {

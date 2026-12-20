@@ -2577,7 +2577,7 @@ type SearchMailMessagesRequest struct {
 	// narrows the search. May be empty when from or to is given.
 	Query     string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
 	AccountId int64  `protobuf:"varint,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// Maximum results; defaults to 50, capped at 200.
+	// Maximum results per page; defaults to 50, capped at 200.
 	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Only messages from a sender whose address or display name contains this
 	// text (case-insensitive). May be combined with query and to.
@@ -2585,7 +2585,11 @@ type SearchMailMessagesRequest struct {
 	// Only messages with a recipient (To or Cc) whose address or display name
 	// contains this text (case-insensitive). May be combined with query and
 	// from.
-	To            string `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
+	To string `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
+	// Number of results to skip; default 0. Together with limit this pages
+	// through the matches, newest first: pass the response's next_offset to
+	// get the page after the one it came from.
+	Offset        int32 `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2655,9 +2659,19 @@ func (x *SearchMailMessagesRequest) GetTo() string {
 	return ""
 }
 
+func (x *SearchMailMessagesRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
 type SearchMailMessagesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Messages      []*MailMessageSummary  `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Messages []*MailMessageSummary  `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	// Offset of the next page when more matches exist; absent (0) on the last
+	// page. Pass it as offset to fetch the next page.
+	NextOffset    int32 `protobuf:"varint,2,opt,name=next_offset,json=nextOffset,proto3" json:"next_offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2697,6 +2711,13 @@ func (x *SearchMailMessagesResponse) GetMessages() []*MailMessageSummary {
 		return x.Messages
 	}
 	return nil
+}
+
+func (x *SearchMailMessagesResponse) GetNextOffset() int32 {
+	if x != nil {
+		return x.NextOffset
+	}
+	return 0
 }
 
 type SendMailAttachment struct {
@@ -3065,16 +3086,19 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\x96\x01\n" +
 	"\x18MoveMailMessagesResponse\x12:\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\x12>\n" +
-	"\bfailures\x18\x02 \x03(\v2\".courier.v1.MoveMailMessageFailureR\bfailures\"\xd6\x02\n" +
+	"\bfailures\x18\x02 \x03(\v2\".courier.v1.MoveMailMessageFailureR\bfailures\"\xac\x04\n" +
 	"\x19SearchMailMessagesRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\x02 \x01(\x03R\taccountId\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12r\n" +
+	"account_id\x18\x02 \x01(\x03R\taccountId\x12b\n" +
+	"\x05limit\x18\x03 \x01(\x05BL\xca\xf3\x18H\x12FMaximum results to return in this page; defaults to 50, capped at 200.R\x05limit\x12r\n" +
 	"\x04from\x18\x04 \x01(\tB^\xca\xf3\x18Z\x12XOnly messages from this sender: matches the address or display name, case-insensitively.R\x04from\x12z\n" +
-	"\x02to\x18\x05 \x01(\tBj\xca\xf3\x18f\x12dOnly messages to this recipient (To or Cc): matches the address or display name, case-insensitively.R\x02to\"X\n" +
+	"\x02to\x18\x05 \x01(\tBj\xca\xf3\x18f\x12dOnly messages to this recipient (To or Cc): matches the address or display name, case-insensitively.R\x02to\x12\x85\x01\n" +
+	"\x06offset\x18\x06 \x01(\x05Bm\xca\xf3\x18i\x12gNumber of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.R\x06offset\"y\n" +
 	"\x1aSearchMailMessagesResponse\x12:\n" +
-	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\"m\n" +
+	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\x12\x1f\n" +
+	"\vnext_offset\x18\x02 \x01(\x05R\n" +
+	"nextOffset\"m\n" +
 	"\x12SendMailAttachment\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x18\n" +

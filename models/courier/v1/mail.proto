@@ -313,8 +313,8 @@ message SearchMailMessagesRequest {
   // narrows the search. May be empty when from or to is given.
   string query = 1;
   int64 account_id = 2;
-  // Maximum results; defaults to 50, capped at 200.
-  int32 limit = 3;
+  // Maximum results per page; defaults to 50, capped at 200.
+  int32 limit = 3 [(mcp.tools.v1.field) = {description: "Maximum results to return in this page; defaults to 50, capped at 200."}];
   // Only messages from a sender whose address or display name contains this
   // text (case-insensitive). May be combined with query and to.
   string from = 4 [(mcp.tools.v1.field) = {description: "Only messages from this sender: matches the address or display name, case-insensitively."}];
@@ -322,9 +322,16 @@ message SearchMailMessagesRequest {
   // contains this text (case-insensitive). May be combined with query and
   // from.
   string to = 5 [(mcp.tools.v1.field) = {description: "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively."}];
+  // Number of results to skip; default 0. Together with limit this pages
+  // through the matches, newest first: pass the response's next_offset to
+  // get the page after the one it came from.
+  int32 offset = 6 [(mcp.tools.v1.field) = {description: "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page."}];
 }
 message SearchMailMessagesResponse {
   repeated MailMessageSummary messages = 1;
+  // Offset of the next page when more matches exist; absent (0) on the last
+  // page. Pass it as offset to fetch the next page.
+  int32 next_offset = 2;
 }
 
 message SendMailAttachment {

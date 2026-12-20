@@ -340,16 +340,20 @@ type MessageSearchFilter struct {
 	// case-insensitive substring.
 	To        string
 	AccountID int64
-	Limit     int32
+	// Limit is the page size (0 defaults to 50); Offset how many of the
+	// newest matches to skip.
+	Limit  int32
+	Offset int32
 }
 
 type MailMessageStore interface {
 	// List returns one page of present messages, newest first (by UID), and
 	// the offset for the next page (nil when this is the last page).
 	List(ctx context.Context, userID int64, f MessageListFilter) ([]*MailMessage, *int32, error)
-	// Search returns present messages matching the filter, newest first.
-	// accountID == 0 searches all of the user's accounts.
-	Search(ctx context.Context, userID int64, f MessageSearchFilter) ([]*MailMessage, error)
+	// Search returns one page of present messages matching the filter,
+	// newest first, and the offset for the next page (nil when this is the
+	// last page). accountID == 0 searches all of the user's accounts.
+	Search(ctx context.Context, userID int64, f MessageSearchFilter) ([]*MailMessage, *int32, error)
 	// Get loads a present message with its text and HTML bodies (no raw).
 	Get(ctx context.Context, userID, id int64) (*MailMessage, error)
 	// GetForSync loads a message by id without an ownership check.

@@ -315,6 +315,45 @@ func TestMailAPIEndToEnd(t *testing.T) {
 	if status != http.StatusOK || len(toHits["messages"].([]any)) != 2 {
 		t.Fatalf("search to: status %d body %v", status, toHits)
 	}
+	// Paged search: limit and offset walk the matches newest first;
+	// nextOffset is set while another page exists.
+	var pagedSearch []string
+	searchOffset := 0
+	for page := 0; page < 5; page++ {
+		status, res := call(t, client, srv.URL, cookies, "GET",
+			fmt.Sprintf("/v1/mail/messages:search?query=invoice&limit=2&offset=%d", searchOffset), nil)
+		if status != http.StatusOK {
+			t.Fatalf("paged search: status %d body %v", status, res)
+		}
+		msgs := res["messages"].([]any)
+		if len(msgs) != 2 {
+			t.Fatalf("paged search offset %d: %d messages, want 2", searchOffset, len(msgs))
+		}
+		for _, m := range msgs {
+			pagedSearch = append(pagedSearch, str(m.(map[string]any), "subject"))
+		}
+		next, _ := res["nextOffset"].(float64)
+		if page < 2 {
+			if int(next) != searchOffset+2 {
+				t.Fatalf("paged search nextOffset = %v, want %d", res["nextOffset"], searchOffset+2)
+			}
+			searchOffset = int(next)
+			continue
+		}
+		if next != 0 {
+			t.Fatalf("last search page carries nextOffset %v", res["nextOffset"])
+		}
+		break
+	}
+	if len(pagedSearch) != 6 {
+		t.Fatalf("paged search returned %d messages, want 6", len(pagedSearch))
+	}
+	// Offsetting past the end is an empty page, not an error.
+	status, beyond := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?query=invoice&offset=100", nil)
+	beyondMsgs, _ := beyond["messages"].([]any)
+	if status != http.StatusOK || len(beyondMsgs) != 0 {
+		t.Fatalf("search past end: status %d body %v", status, beyond)
+	}
 
 	// --- batch move: several messages to another folder in one call ---
 	var archiveID string
@@ -630,6 +669,22 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"search_mail_messages","arguments":{}}`)
 	if _, isErr := toolResult(t, out); !isErr {
 		t.Fatalf("search_mail_messages with no filter succeeded: %v", out)
+	}
+	// Paged search: limit and offset, with next_offset on pages that have more.
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		`{"name":"search_mail_messages","arguments":{"query":"invoice","limit":2,"offset":0}}`)
+	pg, isErr := toolResult(t, out)
+	if isErr || len(pg["messages"].([]any)) != 2 || pg["nextOffset"] != float64(2) {
+		t.Fatalf("search page 1: isErr=%v %v", isErr, pg)
+	}
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		`{"name":"search_mail_messages","arguments":{"query":"invoice","limit":2,"offset":2}}`)
+	pg, isErr = toolResult(t, out)
+	if isErr || len(pg["messages"].([]any)) != 2 {
+		t.Fatalf("search page 2: isErr=%v %v", isErr, pg)
+	}
+	if _, more := pg["nextOffset"]; more {
+		t.Fatalf("last search page carries nextOffset: %v", pg)
 	}
 	out = mcpCall(t, client, srv.URL, access, "tools/call",
 		fmt.Sprintf(`{"name":"get_mail_message","arguments":{"id":%q}}`, hits["messages"].([]any)[0].(map[string]any)["id"]))

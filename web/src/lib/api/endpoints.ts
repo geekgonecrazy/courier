@@ -103,11 +103,14 @@ export const mail = {
   createFolder: (accountId: string, name: string) =>
     api<{ folder: MailFolder }>('/v1/mail/folders', { method: 'POST', body: { accountId, name } }),
 
-  search: (params: { query: string; accountId?: string; limit?: number }) => {
+  search: (params: { query: string; accountId?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams({ query: params.query });
     if (params.accountId) q.set('accountId', params.accountId);
     if (params.limit !== undefined) q.set('limit', String(params.limit));
-    return api<{ messages?: MailMessageSummary[] }>(`/v1/mail/messages:search?${q.toString()}`);
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return api<{ messages?: MailMessageSummary[]; nextOffset?: number }>(
+      `/v1/mail/messages:search?${q.toString()}`
+    );
   }
 };
 

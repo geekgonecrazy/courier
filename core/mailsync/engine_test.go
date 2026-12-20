@@ -325,7 +325,7 @@ func TestSyncUIDValidityChangeKeepsOldRows(t *testing.T) {
 		}
 	}
 	// Search only sees the current generation.
-	hits, err := h.st.MailMessages().Search(context.Background(), h.user, store.MessageSearchFilter{Query: "generation", Limit: 10})
+	hits, _, err := h.st.MailMessages().Search(context.Background(), h.user, store.MessageSearchFilter{Query: "generation", Limit: 10})
 	if err != nil || len(hits) != 2 {
 		t.Fatalf("search hits = %v (%v)", subjects(hits), err)
 	}
@@ -398,7 +398,7 @@ func TestTestConnectionAndSearch(t *testing.T) {
 		{`"*) OR (a`, 0}, // FTS5 syntax in the query is inert
 		{`***(`, 0},
 	} {
-		hits, err := h.st.MailMessages().Search(context.Background(), h.user, store.MessageSearchFilter{Query: tc.query, Limit: 10})
+		hits, _, err := h.st.MailMessages().Search(context.Background(), h.user, store.MessageSearchFilter{Query: tc.query, Limit: 10})
 		if err != nil {
 			t.Fatalf("search %q: %v", tc.query, err)
 		}

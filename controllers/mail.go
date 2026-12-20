@@ -579,9 +579,9 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	if limit > maxPageSize {
 		limit = maxPageSize
 	}
-	msgs, err := c.Store.MailMessages().Search(ctx, uid, store.MessageSearchFilter{
+	msgs, next, err := c.Store.MailMessages().Search(ctx, uid, store.MessageSearchFilter{
 		Query: req.GetQuery(), From: req.GetFrom(), To: req.GetTo(),
-		AccountID: req.GetAccountId(), Limit: limit,
+		AccountID: req.GetAccountId(), Limit: limit, Offset: req.GetOffset(),
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "search: %v", err)
@@ -590,7 +590,11 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	for _, m := range msgs {
 		out = append(out, messageSummaryToProto(m))
 	}
-	return &courierv1.SearchMailMessagesResponse{Messages: out}, nil
+	resp := &courierv1.SearchMailMessagesResponse{Messages: out}
+	if next != nil {
+		resp.NextOffset = *next
+	}
+	return resp, nil
 }
 
 // --- sending ---

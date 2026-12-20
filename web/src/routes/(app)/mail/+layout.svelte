@@ -18,6 +18,8 @@
 
   let messages: MailMessageSummary[] = [];
   let nextToken = '';
+  // Search results page by offset; folder listings by opaque token.
+  let nextOffset = 0;
   let listLoading = false;
   let loadingMore = false;
   let listError = '';
@@ -117,11 +119,12 @@
     listLoading = true;
     listError = '';
     nextToken = '';
+    nextOffset = 0;
     messages = [];
     try {
-      let result: { messages?: MailMessageSummary[]; nextPageToken?: string };
+      let result: { messages?: MailMessageSummary[]; nextPageToken?: string; nextOffset?: number };
       if (query) {
-        result = await mail.search({ query, accountId: accountId || undefined, limit: PAGE_SIZE });
+        result = await mail.search({ query, accountId: accountId || undefined, limit: PAGE_SIZE, offset: 0 });
       } else if (folderId) {
         result = await mail.list({ folderId, unreadOnly, pageSize: PAGE_SIZE });
       } else {
@@ -130,6 +133,7 @@
       if (key !== listKey) return; // a newer selection superseded this one
       messages = result.messages ?? [];
       nextToken = result.nextPageToken ?? '';
+      nextOffset = result.nextOffset ?? 0;
       mailStore.clearReadMarkers();
     } catch (err) {
       if (key !== listKey) return;
@@ -140,7 +144,27 @@
   }
 
   async function loadMore() {
-    if (!nextToken || loadingMore || !folderId) return;
+    if (loadingMore) return;
+    if (query) {
+      if (!nextOffset) return;
+      loadingMore = true;
+      try {
+        const result = await mail.search({
+          query,
+          accountId: accountId || undefined,
+          limit: PAGE_SIZE,
+          offset: nextOffset
+        });
+        messages = [...messages, ...(result.messages ?? [])];
+        nextOffset = result.nextOffset ?? 0;
+      } catch {
+        listError = 'Could not load more messages.';
+      } finally {
+        loadingMore = false;
+      }
+      return;
+    }
+    if (!nextToken || !folderId) return;
     loadingMore = true;
     try {
       const result = await mail.list({ folderId, unreadOnly, pageSize: PAGE_SIZE, pageToken: nextToken });
@@ -435,7 +459,7 @@
           </button>
         </div>
       {/each}
-      {#if nextToken}
+      {#if nextToken || nextOffset}
         <div style="padding: 0.75rem; text-align: center;">
           <button class="ghost compact" on:click={loadMore} disabled={loadingMore}>
             {loadingMore ? 'Loading…' : 'Load more'}

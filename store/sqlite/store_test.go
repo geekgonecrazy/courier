@@ -116,14 +116,49 @@ func TestMessagesListSearchAndFlags(t *testing.T) {
 	}{
 		{"invoice", 5}, {"invo", 5}, {"PAY", 5}, {"invoice 3", 1}, {"alice", 5}, {"nothing", 0}, {"", 0},
 	} {
-		hits, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: tc.q, Limit: 10})
+		hits, _, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: tc.q, Limit: 10})
 		if err != nil || len(hits) != tc.want {
 			t.Errorf("search %q = %d hits (%v), want %d", tc.q, len(hits), err, tc.want)
 		}
 	}
 	// Scoped to a (nonexistent) account.
-	if hits, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice", AccountID: acct.ID + 99, Limit: 10}); len(hits) != 0 {
+	if hits, _, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice", AccountID: acct.ID + 99, Limit: 10}); len(hits) != 0 {
 		t.Fatal("account filter ignored")
+	}
+	// Search pages: limit and offset walk the matches newest first; the
+	// next offset is present only while another page exists.
+	var paged []string
+	var searchOffset int32
+	pages := 0
+	for {
+		hits, next, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice", Limit: 2, Offset: searchOffset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range hits {
+			paged = append(paged, m.Subject)
+		}
+		pages++
+		if next == nil {
+			break
+		}
+		if *next != searchOffset+2 {
+			t.Fatalf("next offset = %d, want %d", *next, searchOffset+2)
+		}
+		searchOffset = *next
+		if pages > 5 {
+			t.Fatal("search pagination never ended")
+		}
+	}
+	if len(paged) != 5 || paged[0] != "Invoice 5" || paged[4] != "Invoice 1" || pages != 3 {
+		t.Fatalf("paged search = %v over %d pages, want 5 newest-first results in 3 pages", paged, pages)
+	}
+	if hits, next, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice", Limit: 2, Offset: 10}); len(hits) != 0 || next != nil {
+		t.Fatalf("past the end = %d hits, next %v", len(hits), next)
+	}
+	// The default limit (50) fits all five; no next page.
+	if hits, next, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice"}); len(hits) != 5 || next != nil {
+		t.Fatalf("default limit = %d hits, next %v", len(hits), next)
 	}
 
 	// Folder counts follow the rows.
@@ -161,7 +196,7 @@ func TestMessagesListSearchAndFlags(t *testing.T) {
 	if folders[0].TotalCount != 4 || folders[0].UnreadCount != 1 {
 		t.Fatalf("after flag changes = %+v", folders[0])
 	}
-	if hits, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice 1", Limit: 10}); len(hits) != 0 {
+	if hits, _, _ := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{Query: "invoice 1", Limit: 10}); len(hits) != 0 {
 		t.Fatal("absent message still found by search")
 	}
 	if _, err := st.MailMessages().Get(ctx, u.ID, unread[len(unread)-1].ID); err == nil {
@@ -493,7 +528,7 @@ func TestSearchBySenderAndRecipient(t *testing.T) {
 		if tc.f.Limit == 0 {
 			tc.f.Limit = 10
 		}
-		hits, err := st.MailMessages().Search(ctx, u.ID, tc.f)
+		hits, _, err := st.MailMessages().Search(ctx, u.ID, tc.f)
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
@@ -504,12 +539,22 @@ func TestSearchBySenderAndRecipient(t *testing.T) {
 		}
 	}
 
+	// Pagination composes with the sender/recipient filters.
+	hits, next, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{To: "rita", Limit: 1})
+	if err != nil || len(hits) != 1 || hits[0].Subject != "Invoice two" || next == nil || *next != 1 {
+		t.Fatalf("paged to search page 1 = %v, next %v, err %v", subjects(hits), next, err)
+	}
+	hits, next, err = st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{To: "rita", Limit: 1, Offset: 1})
+	if err != nil || len(hits) != 1 || hits[0].Subject != "Invoice one" || next != nil {
+		t.Fatalf("paged to search page 2 = %v, next %v, err %v", subjects(hits), next, err)
+	}
+
 	// Another user's search sees none of these messages.
 	other, err := st.Users().Create(ctx, "someone@example.com", "h", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hits, err := st.MailMessages().Search(ctx, other.ID, store.MessageSearchFilter{From: "alice", Limit: 10}); err != nil || len(hits) != 0 {
+	if hits, _, err := st.MailMessages().Search(ctx, other.ID, store.MessageSearchFilter{From: "alice", Limit: 10}); err != nil || len(hits) != 0 {
 		t.Fatalf("other user's search = %v (%v)", subjects(hits), err)
 	}
 }

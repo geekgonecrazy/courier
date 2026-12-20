@@ -1236,7 +1236,7 @@
           },
           {
             "name": "limit",
-            "description": "Maximum results; defaults to 50, capped at 200.",
+            "description": "Maximum results per page; defaults to 50, capped at 200.",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -1255,6 +1255,14 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "offset",
+            "description": "Number of results to skip; default 0. Together with limit this pages\nthrough the matches, newest first: pass the response's next_offset to\nget the page after the one it came from.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
           }
         ],
         "tags": [
@@ -2259,6 +2267,11 @@
             "type": "object",
             "$ref": "#/definitions/v1MailMessageSummary"
           }
+        },
+        "nextOffset": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Offset of the next page when more matches exist; absent (0) on the last\npage. Pass it as offset to fetch the next page."
         }
       }
     },
