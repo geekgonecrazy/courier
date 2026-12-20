@@ -178,14 +178,11 @@ service MailService {
     };
   }
 
-  // Sending
+  // Sending is deliberately not an MCP tool: the web UI sends mail, agents
+  // only read and organize it.
   rpc SendMail(SendMailRequest) returns (SendMailResponse) {
     option (google.api.http) = { post: "/v1/mail/send" body: "*" };
-    option (mcp.tools.v1.method) = {
-      scope: "write"
-      required: ["to", "subject"]
-      description: "Send an email. Sending is not implemented yet: this tool always fails with a clear error until the server enables it."
-    };
+    option (mcp.tools.v1.method) = {excluded: true};
   }
 }
 

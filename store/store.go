@@ -180,9 +180,15 @@ type MailAccount struct {
 	// A Google account carries the Google address here, is AuthTypeGoogle,
 	// and shares its GoogleLink with the calendar account connected by the
 	// same sign-in.
-	Email           string
-	AuthType        AuthType
-	GoogleLink      string
+	Email      string
+	AuthType   AuthType
+	GoogleLink string
+	// SMTP settings for sending mail (web UI). Empty host, zero port or
+	// unspecified TLS mode (0) means "derive from Host"; see
+	// core/mailsend.ResolveSettings.
+	SMTPHost        string
+	SMTPPort        int32
+	SMTPTLSMode     int32
 	Enabled         bool
 	InitialSyncDone bool
 	Syncing         bool
@@ -203,6 +209,9 @@ type MailAccountPatch struct {
 	Port        int32
 	TLSMode     int32
 	Username    string
+	SMTPHost    string
+	SMTPPort    int32
+	SMTPTLSMode int32
 	Enabled     bool
 	PasswordEnc string
 }

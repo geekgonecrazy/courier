@@ -40,8 +40,8 @@ mail:
   # at rest (AES-256-GCM). Required;
   # 32 bytes, base64-encoded. Generate with: go run ./cmd/genkeys
   encryption_key: "${MAIL_ENCRYPTION_KEY}"
-  # Sending is not implemented yet. Leave false: SendMail refuses with a clear
-  # error until sending exists and this is switched on deliberately.
+  # Allow sending mail from the web UI (Compose). Sending is never an MCP
+  # tool. Leave false: SendMail refuses with a clear error until this is on.
   sending_enabled: false
   initial_fetch: 200                    # newest messages fetched per folder on the first sync
   backfill_page: 100                    # older messages fetched per background pass

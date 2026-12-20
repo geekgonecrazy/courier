@@ -7,12 +7,16 @@ package router
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/mail"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -28,6 +32,7 @@ import (
 	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/secret"
+	"github.com/geekgonecrazy/courier/core/smtptest"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 
 	v1imap "github.com/emersion/go-imap"
@@ -62,6 +67,12 @@ type Stack struct {
 
 func newStack(t *testing.T) *Stack {
 	t.Helper()
+	return newStackWithMail(t, config.MailConfig{SendingEnabled: false})
+}
+
+// newStackWithMail is newStack with the mail config chosen by the test.
+func newStackWithMail(t *testing.T, mailCfg config.MailConfig) *Stack {
+	t.Helper()
 	imap := imaptest.Start(t)
 	dav, davURL := caldavtest.Start(t)
 	st, err := sqlite.Open(filepath.Join(t.TempDir(), "mail.db"))
@@ -84,7 +95,7 @@ func newStack(t *testing.T) *Stack {
 			AccessTokenTTL: 15 * time.Minute, RefreshTokenTTL: 720 * time.Hour, CookieSecure: true,
 		},
 		MCP:  config.MCPConfig{Enabled: true, AccessTokenTTL: 15 * time.Minute, CodeTTL: 5 * time.Second},
-		Mail: config.MailConfig{SendingEnabled: false},
+		Mail: mailCfg,
 	}
 	// The single user (registration is closed).
 	if _, err := st.Users().Create(ctxBackground(), testEmail, mustHash(t, testPassword), "Owner"); err != nil {
@@ -410,7 +421,7 @@ func TestMailAPIEndToEnd(t *testing.T) {
 	// --- sending is refused ---
 	status, sent := call(t, client, srv.URL, cookies, "POST", "/v1/mail/send",
 		map[string]any{"to": []string{"someone@example.com"}, "subject": "hi", "body": "hello"})
-	if status != http.StatusBadRequest || !strings.Contains(str(sent, "message"), "Sending is not enabled yet") {
+	if status != http.StatusBadRequest || !strings.Contains(str(sent, "message"), "Sending is not enabled on this server") {
 		t.Fatalf("send: status %d body %v", status, sent)
 	}
 
@@ -424,6 +435,141 @@ func TestMailAPIEndToEnd(t *testing.T) {
 	}
 	if status, _ := call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages/"+htmlID, nil); status != http.StatusNotFound {
 		t.Fatalf("message after account delete: status %d, want 404", status)
+	}
+}
+
+func TestMailAPISend(t *testing.T) {
+	smtpSrv := smtptest.Start(t)
+	smtpSrv.EnablePlain("owner@example.com", "imap-password")
+	stack := newStackWithMail(t, config.MailConfig{SendingEnabled: true, ConnectTimeout: 5 * time.Second})
+	srv := httptest.NewServer(stack.Handler)
+	defer srv.Close()
+	client, cookies := signIn(t, srv)
+
+	// An account that sends through the test SMTP server.
+	status, created := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{
+		"label": "Owner", "imapHost": "imap.example.test", "imapPort": 993, "tlsMode": "TLS_MODE_TLS",
+		"username": "owner@example.com", "password": "imap-password",
+		"smtpHost": smtpSrv.Host(), "smtpPort": smtpSrv.Port(), "smtpTlsMode": "TLS_MODE_NONE",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create account: status %d body %v", status, created)
+	}
+	acct := nested(created, "account")
+	acctID := str(acct, "id")
+	if str(acct, "smtpHost") != smtpSrv.Host() || acct["smtpPort"] != float64(smtpSrv.Port()) ||
+		str(acct, "smtpTlsMode") != "TLS_MODE_NONE" {
+		t.Fatalf("account SMTP settings = %v", acct)
+	}
+	if raw, _ := json.Marshal(created); strings.Contains(strings.ToLower(string(raw)), "imap-password") {
+		t.Fatalf("password leaked in account response: %s", raw)
+	}
+
+	// Blank SMTP settings come back as the effective defaults derived from
+	// the IMAP host.
+	status, derived := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts", map[string]any{
+		"label": "iCloud", "imapHost": "imap.mail.me.com", "imapPort": 993, "tlsMode": "TLS_MODE_TLS",
+		"username": "me@icloud.example", "password": "pw",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create derived account: status %d body %v", status, derived)
+	}
+	if a := nested(derived, "account"); str(a, "smtpHost") != "smtp.mail.me.com" || a["smtpPort"] != float64(587) ||
+		str(a, "smtpTlsMode") != "TLS_MODE_STARTTLS" {
+		t.Fatalf("derived SMTP settings = %v", a)
+	}
+
+	attData := []byte("attached text\n")
+	status, sent := call(t, client, srv.URL, cookies, "POST", "/v1/mail/send", map[string]any{
+		"accountId": acctID,
+		"to":        []string{"Bob <bob@example.com>"},
+		"cc":        []string{"carol@example.com"},
+		"bcc":       []string{"dave@example.com"},
+		"subject":   "Hello from Courier",
+		"body":      "Hi Bob,\nSee attached.",
+		"attachments": []map[string]any{{
+			"filename": "note.txt", "contentType": "text/plain", "content": base64.StdEncoding.EncodeToString(attData),
+		}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("send: status %d body %v", status, sent)
+	}
+	msgs := smtpSrv.Messages()
+	if len(msgs) != 1 {
+		t.Fatalf("SMTP server accepted %d messages, want 1", len(msgs))
+	}
+	got := msgs[0]
+	if got.From != "owner@example.com" {
+		t.Fatalf("envelope From = %q", got.From)
+	}
+	if strings.Join(got.To, ",") != "bob@example.com,carol@example.com,dave@example.com" {
+		t.Fatalf("envelope recipients = %v", got.To)
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(got.Data))
+	if err != nil {
+		t.Fatalf("parse delivered message: %v", err)
+	}
+	if parsed.Header.Get("Subject") != "Hello from Courier" {
+		t.Fatalf("Subject = %q", parsed.Header.Get("Subject"))
+	}
+	if parsed.Header.Get("Bcc") != "" || strings.Contains(string(got.Data), "dave@example.com") {
+		t.Fatal("Bcc recipient appears in the message")
+	}
+	if to, err := mail.ParseAddress(parsed.Header.Get("To")); err != nil || to.Address != "bob@example.com" || to.Name != "Bob" {
+		t.Fatalf("To header = %q (%v)", parsed.Header.Get("To"), err)
+	}
+	mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/mixed" {
+		t.Fatalf("Content-Type = %q (%v)", parsed.Header.Get("Content-Type"), err)
+	}
+	mr := multipart.NewReader(parsed.Body, params["boundary"])
+	decode := func(b []byte) []byte {
+		clean := strings.NewReplacer("\r", "", "\n", "").Replace(string(b))
+		out, err := base64.StdEncoding.DecodeString(clean)
+		if err != nil {
+			t.Fatalf("decode base64 part: %v", err)
+		}
+		return out
+	}
+	textPart, err := mr.NextPart()
+	if err != nil {
+		t.Fatalf("text part: %v", err)
+	}
+	textBody, _ := io.ReadAll(textPart)
+	if string(decode(textBody)) != "Hi Bob,\r\nSee attached." {
+		t.Fatalf("text part = %q", decode(textBody))
+	}
+	attPart, err := mr.NextPart()
+	if err != nil {
+		t.Fatalf("attachment part: %v", err)
+	}
+	attBody, _ := io.ReadAll(attPart)
+	_, dispParams, err := mime.ParseMediaType(attPart.Header.Get("Content-Disposition"))
+	if err != nil || dispParams["filename"] != "note.txt" {
+		t.Fatalf("attachment disposition = %q (%v)", attPart.Header.Get("Content-Disposition"), err)
+	}
+	if !bytes.Equal(decode(attBody), attData) {
+		t.Fatalf("attachment content = %q, want %q", decode(attBody), attData)
+	}
+
+	// Bad requests fail before reaching the SMTP server.
+	for name, tc := range map[string]struct {
+		body   map[string]any
+		status int
+	}{
+		"missing account":   {map[string]any{"to": []string{"bob@example.com"}, "subject": "x", "body": "y"}, http.StatusBadRequest},
+		"no recipients":     {map[string]any{"accountId": acctID, "subject": "x", "body": "y"}, http.StatusBadRequest},
+		"bad recipient":     {map[string]any{"accountId": acctID, "to": []string{"not an address"}, "subject": "x", "body": "y"}, http.StatusBadRequest},
+		"unknown account":   {map[string]any{"accountId": "99999", "to": []string{"bob@example.com"}, "subject": "x", "body": "y"}, http.StatusNotFound},
+		"subject linebreak": {map[string]any{"accountId": acctID, "to": []string{"bob@example.com"}, "subject": "x\r\ny", "body": "y"}, http.StatusBadRequest},
+	} {
+		status, res := call(t, client, srv.URL, cookies, "POST", "/v1/mail/send", tc.body)
+		if status != tc.status {
+			t.Errorf("%s: status %d body %v, want %d", name, status, res, tc.status)
+		}
+	}
+	if n := len(smtpSrv.Messages()); n != 1 {
+		t.Fatalf("SMTP server accepted %d messages after rejected requests, want 1", n)
 	}
 }
 
@@ -751,13 +897,6 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 		t.Fatalf("search_mail_messages with an unknown folder succeeded: %v", out)
 	}
 
-	// Sending is a tool that always explains itself.
-	out = mcpCall(t, client, srv.URL, access, "tools/call",
-		`{"name":"send_mail","arguments":{"to":["x@example.com"],"subject":"hi"}}`)
-	if result, _ := out["result"].(map[string]any); result["isError"] != true ||
-		!strings.Contains(result["content"].([]any)[0].(map[string]any)["text"].(string), "Sending is not enabled yet") {
-		t.Fatalf("send_mail should fail with a clear error: %v", out)
-	}
 	// Bad arguments come back as tool errors the model can act on.
 	out = mcpCall(t, client, srv.URL, access, "tools/call", `{"name":"get_mail_message","arguments":{"id":"not-a-number"}}`)
 	if result, _ := out["result"].(map[string]any); result["isError"] != true {

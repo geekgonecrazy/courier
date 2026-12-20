@@ -6,6 +6,7 @@
   import { mailStore } from '$lib/stores/mail';
   import { mail, mailAccounts } from '$lib/api/endpoints';
   import NewFolderModal from '$lib/components/NewFolderModal.svelte';
+  import ComposeModal from '$lib/components/ComposeModal.svelte';
   import { formatListDate, formatAddress } from '$lib/util/format';
   import type { MailAccount, MailFolderKind, MailMessageSummary } from '$lib/api/types';
 
@@ -27,6 +28,7 @@
   let unreadOnly = false;
   let searchInput = '';
   let composing = false;
+  let composeNote = '';
   let syncingId = '';
   let syncNote = '';
   // The account whose "new folder" dialog is open, if any.
@@ -52,6 +54,9 @@
   $: account = $mailStore.accounts.find((a) => a.id === accountId) ?? null;
   $: folders = accountId ? ($mailStore.folders[accountId] ?? []) : [];
   $: currentFolder = folders.find((f) => f.id === folderId) ?? null;
+  // Only enabled accounts can send; the compose form starts from the account
+  // of the folder currently open.
+  $: sendableAccounts = $mailStore.accounts.filter((a) => a.enabled);
 
   type FolderIcon = 'inbox' | 'sent' | 'drafts' | 'junk' | 'trash' | 'archive' | 'folder';
   const folderIcons: Record<string, FolderIcon> = {
@@ -231,6 +236,18 @@
     }
   }
 
+  function onComposeSent(sentFrom: string) {
+    composing = false;
+    composeNote = 'Message sent.';
+    // Providers that save the sent message (or the server's own copy in
+    // Sent) show up after a sync pass; refresh the account in the
+    // background right away.
+    void mailAccounts
+      .sync(sentFrom)
+      .then(() => mailStore.reloadAccount(sentFrom))
+      .catch(() => {});
+  }
+
   async function syncAccount(id: string) {
     syncingId = id;
     syncNote = '';
@@ -365,7 +382,7 @@
             Mail
           {/if}
         </h2>
-        <button class="btn compact ghost" on:click={() => (composing = !composing)} title="Compose (unavailable)">
+        <button class="btn compact ghost" on:click={() => { composing = true; composeNote = ''; }} title="Compose">
           <Icon name="sent" size={16} /> Compose
         </button>
       </div>
@@ -392,8 +409,8 @@
           </button>
         {/if}
       </div>
-      {#if composing}
-        <div class="notice">Sending is not enabled yet. Composing and sending mail will arrive in a later version.</div>
+      {#if composeNote}
+        <div class="notice">{composeNote}</div>
       {/if}
     </div>
 
@@ -480,6 +497,15 @@
       delimiter={delimiterOf(newFolderAccount.id)}
       on:saved={() => folderCreated(newFolderAccount?.id ?? '')}
       on:cancel={() => (newFolderAccount = null)}
+    />
+  {/if}
+
+  {#if composing}
+    <ComposeModal
+      accounts={sendableAccounts}
+      defaultAccountId={accountId}
+      on:sent={(e) => onComposeSent(e.detail)}
+      on:cancel={() => (composing = false)}
     />
   {/if}
 </div>

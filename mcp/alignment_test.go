@@ -43,7 +43,6 @@ var expectedTools = map[string]bool{
 	"move_mail_messages":       true,
 	"create_mail_folder":       true,
 	"search_mail_messages":     true,
-	"send_mail":                true,
 	// CalendarService
 	"list_calendar_accounts": true,
 	"get_calendar_account":   true,
@@ -53,10 +52,12 @@ var expectedTools = map[string]bool{
 	"get_calendar_event":     true,
 }
 
-// neverTools would leak credentials if they were ever generated.
+// neverTools must never be exposed over MCP: account management carries
+// passwords, and sending mail is deliberately a web-UI-only feature.
 var neverTools = []string{
 	"create_mail_account", "update_mail_account", "delete_mail_account",
 	"create_calendar_account", "update_calendar_account", "delete_calendar_account",
+	"send_mail",
 }
 
 func TestMCPToolsAlignWithProtos(t *testing.T) {
@@ -113,7 +114,7 @@ func TestMCPToolsAlignWithProtos(t *testing.T) {
 	}
 	for _, name := range neverTools {
 		if _, ok := registered[name]; ok {
-			t.Errorf("tool %q must never be exposed over MCP (it carries a password)", name)
+			t.Errorf("tool %q must never be exposed over MCP", name)
 		}
 	}
 

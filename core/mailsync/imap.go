@@ -113,6 +113,9 @@ type Conn interface {
 	SearchHeader(ctx context.Context, name, value string) ([]uint32, error)
 	// CreateMailbox makes a new mailbox on the server.
 	CreateMailbox(ctx context.Context, name string) error
+	// Append adds a raw RFC 5322 message to mailbox with the given flags
+	// and internal date (used to file a copy of sent mail in Sent).
+	Append(ctx context.Context, mailbox string, flags []string, date time.Time, raw []byte) error
 	// Noop checks that the session is still open.
 	Noop(ctx context.Context) error
 	Close() error
@@ -430,6 +433,28 @@ func (ic *imapConn) SearchHeader(ctx context.Context, name, value string) ([]uin
 func (ic *imapConn) CreateMailbox(ctx context.Context, name string) error {
 	return ic.run(ctx, func() error {
 		return ic.c.Create(name, nil).Wait()
+	})
+}
+
+// Append adds a message to a mailbox with the given flags and internal
+// date.
+func (ic *imapConn) Append(ctx context.Context, mailbox string, flags []string, date time.Time, raw []byte) error {
+	opts := &imap.AppendOptions{Time: date}
+	for _, f := range flags {
+		opts.Flags = append(opts.Flags, imap.Flag(f))
+	}
+	return ic.run(ctx, func() error {
+		cmd := ic.c.Append(mailbox, int64(len(raw)), opts)
+		if _, err := cmd.Write(raw); err != nil {
+			return fmt.Errorf("UID APPEND to %q: %w", mailbox, err)
+		}
+		if err := cmd.Close(); err != nil {
+			return fmt.Errorf("UID APPEND to %q: %w", mailbox, err)
+		}
+		if _, err := cmd.Wait(); err != nil {
+			return fmt.Errorf("UID APPEND to %q: %w", mailbox, err)
+		}
+		return nil
 	})
 }
 

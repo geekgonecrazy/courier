@@ -12,7 +12,8 @@ import (
 
 type mailAccountStore struct{ db *sql.DB }
 
-const mailAccountCols = `id, user_id, label, imap_host, imap_port, tls_mode, username, password_enc,
+const mailAccountCols = `id, user_id, label, imap_host, imap_port, tls_mode,
+	smtp_host, smtp_port, smtp_tls_mode, username, password_enc,
 	email, auth_type, google_link, enabled,
 	initial_sync_done, syncing, last_sync_at, last_error, created_at,
 	(SELECT COUNT(*) FROM mail_folders f WHERE f.account_id = mail_accounts.id AND f.present = 1),
@@ -25,7 +26,8 @@ func scanMailAccount(row interface{ Scan(...any) error }) (*store.MailAccount, e
 		enabled, initial, syncing, lastSync sql.NullInt64
 		created                             int64
 	)
-	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.Host, &a.Port, &a.TLSMode, &a.Username, &a.PasswordEnc,
+	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.Host, &a.Port, &a.TLSMode,
+		&a.SMTPHost, &a.SMTPPort, &a.SMTPTLSMode, &a.Username, &a.PasswordEnc,
 		&a.Email, &a.AuthType, &a.GoogleLink, &enabled, &initial, &syncing, &lastSync, &a.LastError, &created,
 		&a.FolderCount, &a.MessageCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -99,10 +101,12 @@ func (s *mailAccountStore) GetForSync(ctx context.Context, id int64) (*store.Mai
 func (s *mailAccountStore) Create(ctx context.Context, a *store.MailAccount) (int64, error) {
 	defer trackDBOp("insert", "mail_accounts", "Create")()
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO mail_accounts(user_id, label, imap_host, imap_port, tls_mode, username, password_enc,
+		INSERT INTO mail_accounts(user_id, label, imap_host, imap_port, tls_mode,
+			smtp_host, smtp_port, smtp_tls_mode, username, password_enc,
 			email, auth_type, google_link, enabled, initial_sync_done, syncing, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
-		a.UserID, a.Label, a.Host, a.Port, a.TLSMode, a.Username, a.PasswordEnc,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+		a.UserID, a.Label, a.Host, a.Port, a.TLSMode,
+		a.SMTPHost, a.SMTPPort, a.SMTPTLSMode, a.Username, a.PasswordEnc,
 		a.Email, int32(a.AuthType), a.GoogleLink, a.Enabled, a.CreatedAt.Unix())
 	if err != nil {
 		return 0, fmt.Errorf("insert mail_account: %w", err)
@@ -116,16 +120,20 @@ func (s *mailAccountStore) Update(ctx context.Context, userID, id int64, p store
 	var err error
 	if p.PasswordEnc != "" {
 		res, err = s.db.ExecContext(ctx, `
-			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?, username = ?,
+			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?,
+				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, username = ?,
 				enabled = ?, password_enc = ?
 			WHERE id = ? AND user_id = ?`,
-			p.Label, p.Host, p.Port, p.TLSMode, p.Username, p.Enabled, p.PasswordEnc, id, userID)
+			p.Label, p.Host, p.Port, p.TLSMode, p.SMTPHost, p.SMTPPort, p.SMTPTLSMode,
+			p.Username, p.Enabled, p.PasswordEnc, id, userID)
 	} else {
 		res, err = s.db.ExecContext(ctx, `
-			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?, username = ?,
+			UPDATE mail_accounts SET label = ?, imap_host = ?, imap_port = ?, tls_mode = ?,
+				smtp_host = ?, smtp_port = ?, smtp_tls_mode = ?, username = ?,
 				enabled = ?
 			WHERE id = ? AND user_id = ?`,
-			p.Label, p.Host, p.Port, p.TLSMode, p.Username, p.Enabled, id, userID)
+			p.Label, p.Host, p.Port, p.TLSMode, p.SMTPHost, p.SMTPPort, p.SMTPTLSMode,
+			p.Username, p.Enabled, id, userID)
 	}
 	if err != nil {
 		return fmt.Errorf("update mail_account: %w", err)

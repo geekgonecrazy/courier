@@ -43,6 +43,10 @@ export interface MailAccountInput {
   imapPort: number;
   tlsMode: TlsMode;
   username: string;
+  // Outgoing mail (SMTP); empty host / 0 port picks defaults from the IMAP host.
+  smtpHost: string;
+  smtpPort: number;
+  smtpTlsMode: TlsMode;
   // Sent once over the configured connection; the server encrypts it
   // immediately and never returns it. Empty on update = keep the stored one.
   password: string;
@@ -102,6 +106,18 @@ export const mail = {
 
   createFolder: (accountId: string, name: string) =>
     api<{ folder: MailFolder }>('/v1/mail/folders', { method: 'POST', body: { accountId, name } }),
+
+  // Send an email from one of the connected accounts (web UI only; sending
+  // is not an MCP tool).
+  send: (input: {
+    accountId: string;
+    to: string[];
+    cc?: string[];
+    bcc?: string[];
+    subject: string;
+    body: string;
+    attachments?: { filename: string; contentType: string; content: string }[];
+  }) => api<{}>('/v1/mail/send', { method: 'POST', body: input }),
 
   search: (params: { query: string; accountId?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams({ query: params.query });

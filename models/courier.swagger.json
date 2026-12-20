@@ -1296,7 +1296,7 @@
     },
     "/v1/mail/send": {
       "post": {
-        "summary": "Sending",
+        "summary": "Sending is deliberately not an MCP tool: the web UI sends mail, agents\nonly read and organize it.",
         "operationId": "MailService_SendMail",
         "responses": {
           "200": {
@@ -1315,6 +1315,7 @@
         "parameters": [
           {
             "name": "body",
+            "description": "SendMailRequest is one email to send from a mail account. Web UI only: not\nan MCP tool.",
             "in": "body",
             "required": true,
             "schema": {
@@ -1404,6 +1405,17 @@
         "disabled": {
           "type": "boolean",
           "description": "A paused account doesn't sync until this is cleared."
+        },
+        "smtpHost": {
+          "type": "string",
+          "description": "Outgoing mail (SMTP) settings; empty/unspecified/0 picks the defaults\nfor the IMAP host (see MailAccount)."
+        },
+        "smtpPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "smtpTlsMode": {
+          "$ref": "#/definitions/v1TlsMode"
         }
       },
       "description": "UpdateMailAccountRequest replaces an account's settings. An empty password\nkeeps the stored one."
@@ -1676,6 +1688,17 @@
         "disabled": {
           "type": "boolean",
           "description": "Create the account paused: it won't sync until it is enabled. Accounts\nare enabled unless this is set."
+        },
+        "smtpHost": {
+          "type": "string",
+          "description": "Outgoing mail (SMTP) settings. Empty/unspecified/0 picks the defaults\nfor the IMAP host (see MailAccount)."
+        },
+        "smtpPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "smtpTlsMode": {
+          "$ref": "#/definitions/v1TlsMode"
         }
       }
     },
@@ -1920,9 +1943,20 @@
         "messageCount": {
           "type": "string",
           "format": "int64"
+        },
+        "smtpHost": {
+          "type": "string",
+          "description": "Outgoing mail (SMTP) settings, used when sending from the web UI. When\nsmtp_host is empty the server derives one from the IMAP host\n(imap.gmail.com → smtp.gmail.com, imap.* → smtp.*); an unspecified\nsmtp_tls_mode defaults from the provider, and a zero smtp_port from the\nTLS mode (465, 587 or 25)."
+        },
+        "smtpPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "smtpTlsMode": {
+          "$ref": "#/definitions/v1TlsMode"
         }
       },
-      "description": "MailAccount is an IMAP account the server syncs mail from. The IMAP\npassword is stored encrypted and is never returned by the API."
+      "description": "MailAccount is an IMAP account the server syncs mail from, and sends mail\nthrough its SMTP server. The password is stored encrypted and is never\nreturned by the API."
     },
     "v1MailAddress": {
       "type": "object",
@@ -2348,8 +2382,14 @@
             "type": "object",
             "$ref": "#/definitions/v1SendMailAttachment"
           }
+        },
+        "accountId": {
+          "type": "string",
+          "format": "int64",
+          "description": "The mail account to send from: its address is the From, its credentials\n(or Google tokens) log in to the account's SMTP server, and it is the\naccount's Sent folder that receives the copy."
         }
-      }
+      },
+      "description": "SendMailRequest is one email to send from a mail account. Web UI only: not\nan MCP tool."
     },
     "v1SendMailResponse": {
       "type": "object"
@@ -2386,7 +2426,7 @@
         "TLS_MODE_NONE"
       ],
       "default": "TLS_MODE_UNSPECIFIED",
-      "description": "TlsMode describes how the connection to the IMAP server is encrypted.\n\n - TLS_MODE_TLS: Implicit TLS: the connection is TLS from the first byte (imaps, usually\nport 993). This is what iCloud, Gmail and most providers use.\n - TLS_MODE_STARTTLS: Start in plaintext and upgrade with STARTTLS before logging in.\n - TLS_MODE_NONE: No encryption. Only sensible for a mail server on localhost."
+      "description": "TlsMode describes how the connection to a mail server is encrypted (IMAP\nfor reading and syncing, SMTP for sending).\n\n - TLS_MODE_TLS: Implicit TLS: the connection is TLS from the first byte (imaps, usually\nport 993). This is what iCloud, Gmail and most providers use.\n - TLS_MODE_STARTTLS: Start in plaintext and upgrade with STARTTLS before logging in.\n - TLS_MODE_NONE: No encryption. Only sensible for a mail server on localhost."
     },
     "v1TriggerCalendarSyncResponse": {
       "type": "object",

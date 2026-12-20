@@ -61,6 +61,9 @@ var (
 	// ErrFolderExists is returned when a folder is asked to be created with
 	// the name of a folder that already exists.
 	ErrFolderExists = errors.New("a folder with that name already exists")
+	// ErrNoSentFolder is returned when a sent copy is to be filed but the
+	// account has no Sent folder on the server.
+	ErrNoSentFolder = errors.New("the account has no Sent folder on the mail server")
 )
 
 // SyncResult reports what one sync pass did.
@@ -613,6 +616,35 @@ func (e *Engine) CreateFolder(ctx context.Context, acct *store.MailAccount, name
 		}
 	}
 	return nil, fmt.Errorf("folder %q was created on the mail server but is not in its folder list yet; it appears after the next sync", name)
+}
+
+// AppendToSent stores a copy of an outgoing message (raw RFC 5322 bytes) in
+// the account's Sent folder on the mail server, marked \Seen. The next sync
+// pass brings it into the mailbox like any other message. Providers whose
+// SMTP server keeps a copy itself (Gmail) need no call to this.
+func (e *Engine) AppendToSent(ctx context.Context, acct *store.MailAccount, raw []byte) error {
+	folders, err := e.Store.MailFolders().ListForSync(ctx, acct.ID)
+	if err != nil {
+		return err
+	}
+	var sent *store.MailFolder
+	for _, f := range folders {
+		if f.Present && FolderKind(f.Kind) == KindSent {
+			sent = f
+			break
+		}
+	}
+	if sent == nil {
+		return ErrNoSentFolder
+	}
+	cfg, err := e.connConfig(acct)
+	if err != nil {
+		return err
+	}
+	dial := func(ctx context.Context) (Conn, error) { return Dial(ctx, cfg) }
+	return e.Pool.With(ctx, acct.ID, dial, func(c Conn) error {
+		return c.Append(ctx, sent.Name, []string{`\Seen`}, e.Now(), raw)
+	})
 }
 
 // MoveOutcome is what happened to one message of a MoveMessages batch: Err

@@ -125,8 +125,11 @@ func (f *fakeConn) SearchHeader(ctx context.Context, name, value string) ([]uint
 	return nil, nil
 }
 func (f *fakeConn) CreateMailbox(ctx context.Context, name string) error { return nil }
-func (f *fakeConn) Noop(ctx context.Context) error                       { return nil }
-func (f *fakeConn) Close() error                                         { return nil }
+func (f *fakeConn) Append(ctx context.Context, mailbox string, flags []string, date time.Time, raw []byte) error {
+	return nil
+}
+func (f *fakeConn) Noop(ctx context.Context) error { return nil }
+func (f *fakeConn) Close() error                   { return nil }
 
 func TestSyncUsesCondstoreToSkipWork(t *testing.T) {
 	h := newHarness(t, Config{InitialFetch: 100, BackfillPage: 10})

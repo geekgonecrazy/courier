@@ -521,7 +521,8 @@ type MailServiceClient interface {
 	// MoveMailMessage for agents filing a list of messages at once.
 	MoveMailMessages(ctx context.Context, in *MoveMailMessagesRequest, opts ...grpc.CallOption) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(ctx context.Context, in *SearchMailMessagesRequest, opts ...grpc.CallOption) (*SearchMailMessagesResponse, error)
-	// Sending
+	// Sending is deliberately not an MCP tool: the web UI sends mail, agents
+	// only read and organize it.
 	SendMail(ctx context.Context, in *SendMailRequest, opts ...grpc.CallOption) (*SendMailResponse, error)
 }
 
@@ -745,7 +746,8 @@ type MailServiceServer interface {
 	// MoveMailMessage for agents filing a list of messages at once.
 	MoveMailMessages(context.Context, *MoveMailMessagesRequest) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(context.Context, *SearchMailMessagesRequest) (*SearchMailMessagesResponse, error)
-	// Sending
+	// Sending is deliberately not an MCP tool: the web UI sends mail, agents
+	// only read and organize it.
 	SendMail(context.Context, *SendMailRequest) (*SendMailResponse, error)
 }
 

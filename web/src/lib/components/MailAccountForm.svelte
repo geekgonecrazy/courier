@@ -22,14 +22,23 @@
   let host = '';
   let port = 993;
   let tlsMode: TlsMode = 'TLS_MODE_TLS';
+  let smtpHost = '';
+  let smtpPort = 587;
+  let smtpTlsMode: TlsMode = 'TLS_MODE_STARTTLS';
   let disabled = false;
   let busy = false;
   let error = '';
 
-  const presets: Record<Preset, { host: string; port: number; hint: string }> = {
+  const presets: Record<
+    Preset,
+    { host: string; port: number; smtpHost: string; smtpPort: number; smtpTlsMode: TlsMode; hint: string }
+  > = {
     icloud: {
       host: 'imap.mail.me.com',
       port: 993,
+      smtpHost: 'smtp.mail.me.com',
+      smtpPort: 587,
+      smtpTlsMode: 'TLS_MODE_STARTTLS',
       hint:
         'iCloud: sign in with your primary iCloud email address and an app-specific password. ' +
         'Create one at appleid.apple.com under Sign-In and Security → App-Specific Passwords; ' +
@@ -38,6 +47,9 @@
     gmail: {
       host: 'imap.gmail.com',
       port: 993,
+      smtpHost: 'smtp.gmail.com',
+      smtpPort: 465,
+      smtpTlsMode: 'TLS_MODE_TLS',
       hint:
         'Gmail: use your full Gmail address and an app password (requires 2-Step Verification; ' +
         'create it at myaccount.google.com → Security → App passwords).'
@@ -45,6 +57,9 @@
     other: {
       host: '',
       port: 993,
+      smtpHost: '',
+      smtpPort: 587,
+      smtpTlsMode: 'TLS_MODE_STARTTLS',
       hint: 'Any other IMAP account. Port 993 with TLS is the usual setting; port 143 usually needs STARTTLS.'
     }
   };
@@ -57,6 +72,12 @@
     host = account.imapHost;
     port = account.imapPort;
     tlsMode = account.tlsMode === 'TLS_MODE_UNSPECIFIED' ? 'TLS_MODE_TLS' : account.tlsMode;
+    smtpHost = account.smtpHost ?? '';
+    smtpPort = account.smtpPort || 587;
+    smtpTlsMode =
+      !account.smtpTlsMode || account.smtpTlsMode === 'TLS_MODE_UNSPECIFIED'
+        ? 'TLS_MODE_STARTTLS'
+        : account.smtpTlsMode;
     disabled = !account.enabled;
     preset = account.imapHost === 'imap.mail.me.com' ? 'icloud' : account.imapHost === 'imap.gmail.com' ? 'gmail' : 'other';
   }
@@ -74,6 +95,9 @@
     port = presets[p].port;
     if (p === 'other') host = '';
     tlsMode = 'TLS_MODE_TLS';
+    smtpHost = presets[p].smtpHost;
+    smtpPort = presets[p].smtpPort;
+    smtpTlsMode = presets[p].smtpTlsMode;
   }
 
   async function submit() {
@@ -82,7 +106,18 @@
     try {
       // Trimmed: a paste that carries surrounding whitespace would be
       // saved as part of the password and fail at the server invisibly.
-      const input = { label: label.trim(), imapHost: host.trim(), imapPort: port, tlsMode, username: username.trim(), password: password.trim(), disabled };
+      const input = {
+        label: label.trim(),
+        imapHost: host.trim(),
+        imapPort: port,
+        tlsMode,
+        username: username.trim(),
+        password: password.trim(),
+        smtpHost: smtpHost.trim(),
+        smtpPort,
+        smtpTlsMode,
+        disabled
+      };
       if (!input.imapHost) throw new Error('IMAP server is required.');
       if (!input.username) throw new Error('Email address / username is required.');
       if (!account && !password) throw new Error('Password is required.');
@@ -164,6 +199,31 @@
           <option value="TLS_MODE_STARTTLS">STARTTLS (usually port 143)</option>
           <option value="TLS_MODE_NONE">None (local test servers only)</option>
         </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">Outgoing mail (SMTP)</span>
+      <div class="field-row">
+        <div>
+          <label for="mail-smtp-host">SMTP server</label>
+          <input id="mail-smtp-host" type="text" bind:value={smtpHost} placeholder="smtp.example.com" autocomplete="off" />
+        </div>
+        <div>
+          <label for="mail-smtp-port">Port</label>
+          <input id="mail-smtp-port" type="number" bind:value={smtpPort} min="0" max="65535" />
+        </div>
+      </div>
+      <div style="margin-top: 0.6rem;">
+        <label for="mail-smtp-tls">Encryption</label>
+        <select id="mail-smtp-tls" bind:value={smtpTlsMode}>
+          <option value="TLS_MODE_TLS">TLS (implicit, usually port 465)</option>
+          <option value="TLS_MODE_STARTTLS">STARTTLS (usually port 587)</option>
+          <option value="TLS_MODE_NONE">None (local test servers only)</option>
+        </select>
+      </div>
+      <div class="help">
+        Used when sending from the web UI. Leave the server blank to derive it from the IMAP host.
       </div>
     </div>
 

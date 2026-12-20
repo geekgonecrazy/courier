@@ -23,7 +23,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// TlsMode describes how the connection to the IMAP server is encrypted.
+// TlsMode describes how the connection to a mail server is encrypted (IMAP
+// for reading and syncing, SMTP for sending).
 type TlsMode int32
 
 const (
@@ -147,8 +148,9 @@ func (MailFolderKind) EnumDescriptor() ([]byte, []int) {
 	return file_courier_v1_mail_proto_rawDescGZIP(), []int{1}
 }
 
-// MailAccount is an IMAP account the server syncs mail from. The IMAP
-// password is stored encrypted and is never returned by the API.
+// MailAccount is an IMAP account the server syncs mail from, and sends mail
+// through its SMTP server. The password is stored encrypted and is never
+// returned by the API.
 type MailAccount struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Id       int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -168,8 +170,16 @@ type MailAccount struct {
 	InitialSyncDone bool                   `protobuf:"varint,11,opt,name=initial_sync_done,json=initialSyncDone,proto3" json:"initial_sync_done,omitempty"`
 	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// How much of the account is stored right now. Both grow while a sync runs.
-	FolderCount   int64 `protobuf:"varint,13,opt,name=folder_count,json=folderCount,proto3" json:"folder_count,omitempty"`
-	MessageCount  int64 `protobuf:"varint,14,opt,name=message_count,json=messageCount,proto3" json:"message_count,omitempty"`
+	FolderCount  int64 `protobuf:"varint,13,opt,name=folder_count,json=folderCount,proto3" json:"folder_count,omitempty"`
+	MessageCount int64 `protobuf:"varint,14,opt,name=message_count,json=messageCount,proto3" json:"message_count,omitempty"`
+	// Outgoing mail (SMTP) settings, used when sending from the web UI. When
+	// smtp_host is empty the server derives one from the IMAP host
+	// (imap.gmail.com → smtp.gmail.com, imap.* → smtp.*); an unspecified
+	// smtp_tls_mode defaults from the provider, and a zero smtp_port from the
+	// TLS mode (465, 587 or 25).
+	SmtpHost      string  `protobuf:"bytes,15,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32   `protobuf:"varint,16,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode   TlsMode `protobuf:"varint,17,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -300,6 +310,27 @@ func (x *MailAccount) GetMessageCount() int64 {
 		return x.MessageCount
 	}
 	return 0
+}
+
+func (x *MailAccount) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *MailAccount) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *MailAccount) GetSmtpTlsMode() TlsMode {
+	if x != nil {
+		return x.SmtpTlsMode
+	}
+	return TlsMode_TLS_MODE_UNSPECIFIED
 }
 
 // MailFolder is a mailbox on the IMAP server, named as the server reports it.
@@ -1175,7 +1206,12 @@ type CreateMailAccountRequest struct {
 	Password string `protobuf:"bytes,6,opt,name=password,proto3" json:"password,omitempty"`
 	// Create the account paused: it won't sync until it is enabled. Accounts
 	// are enabled unless this is set.
-	Disabled      bool `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	Disabled bool `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// Outgoing mail (SMTP) settings. Empty/unspecified/0 picks the defaults
+	// for the IMAP host (see MailAccount).
+	SmtpHost      string  `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32   `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode   TlsMode `protobuf:"varint,10,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1259,6 +1295,27 @@ func (x *CreateMailAccountRequest) GetDisabled() bool {
 	return false
 }
 
+func (x *CreateMailAccountRequest) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *CreateMailAccountRequest) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *CreateMailAccountRequest) GetSmtpTlsMode() TlsMode {
+	if x != nil {
+		return x.SmtpTlsMode
+	}
+	return TlsMode_TLS_MODE_UNSPECIFIED
+}
+
 type CreateMailAccountResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Account       *MailAccount           `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
@@ -1315,7 +1372,12 @@ type UpdateMailAccountRequest struct {
 	Username string                 `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"`
 	Password string                 `protobuf:"bytes,7,opt,name=password,proto3" json:"password,omitempty"`
 	// A paused account doesn't sync until this is cleared.
-	Disabled      bool `protobuf:"varint,8,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	Disabled bool `protobuf:"varint,8,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// Outgoing mail (SMTP) settings; empty/unspecified/0 picks the defaults
+	// for the IMAP host (see MailAccount).
+	SmtpHost      string  `protobuf:"bytes,9,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32   `protobuf:"varint,10,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpTlsMode   TlsMode `protobuf:"varint,11,opt,name=smtp_tls_mode,json=smtpTlsMode,proto3,enum=courier.v1.TlsMode" json:"smtp_tls_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1404,6 +1466,27 @@ func (x *UpdateMailAccountRequest) GetDisabled() bool {
 		return x.Disabled
 	}
 	return false
+}
+
+func (x *UpdateMailAccountRequest) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *UpdateMailAccountRequest) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *UpdateMailAccountRequest) GetSmtpTlsMode() TlsMode {
+	if x != nil {
+		return x.SmtpTlsMode
+	}
+	return TlsMode_TLS_MODE_UNSPECIFIED
 }
 
 type UpdateMailAccountResponse struct {
@@ -2802,6 +2885,8 @@ func (x *SendMailAttachment) GetContent() []byte {
 	return nil
 }
 
+// SendMailRequest is one email to send from a mail account. Web UI only: not
+// an MCP tool.
 type SendMailRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	To      []string               `protobuf:"bytes,1,rep,name=to,proto3" json:"to,omitempty"`
@@ -2809,8 +2894,12 @@ type SendMailRequest struct {
 	Bcc     []string               `protobuf:"bytes,3,rep,name=bcc,proto3" json:"bcc,omitempty"`
 	Subject string                 `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
 	// Plain-text body.
-	Body          string                `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
-	Attachments   []*SendMailAttachment `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Body        string                `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
+	Attachments []*SendMailAttachment `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// The mail account to send from: its address is the From, its credentials
+	// (or Google tokens) log in to the account's SMTP server, and it is the
+	// account's Sent folder that receives the copy.
+	AccountId     int64 `protobuf:"varint,7,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2887,6 +2976,13 @@ func (x *SendMailRequest) GetAttachments() []*SendMailAttachment {
 	return nil
 }
 
+func (x *SendMailRequest) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
 type SendMailResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2928,7 +3024,7 @@ var File_courier_v1_mail_proto protoreflect.FileDescriptor
 const file_courier_v1_mail_proto_rawDesc = "" +
 	"\n" +
 	"\x15courier/v1/mail.proto\x12\n" +
-	"courier.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1amcp/tools/v1/options.proto\"\xf9\x03\n" +
+	"courier.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1amcp/tools/v1/options.proto\"\xec\x04\n" +
 	"\vMailAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1b\n" +
@@ -2947,7 +3043,10 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12!\n" +
 	"\ffolder_count\x18\r \x01(\x03R\vfolderCount\x12#\n" +
-	"\rmessage_count\x18\x0e \x01(\x03R\fmessageCount\"\x9f\x02\n" +
+	"\rmessage_count\x18\x0e \x01(\x03R\fmessageCount\x12\x1b\n" +
+	"\tsmtp_host\x18\x0f \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\x10 \x01(\x05R\bsmtpPort\x127\n" +
+	"\rsmtp_tls_mode\x18\x11 \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"\x9f\x02\n" +
 	"\n" +
 	"MailFolder\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
@@ -3028,7 +3127,7 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x15GetMailAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"K\n" +
 	"\x16GetMailAccountResponse\x121\n" +
-	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xf6\x01\n" +
+	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xe9\x02\n" +
 	"\x18CreateMailAccountRequest\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x1b\n" +
 	"\timap_host\x18\x02 \x01(\tR\bimapHost\x12\x1b\n" +
@@ -3036,9 +3135,13 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\btls_mode\x18\x04 \x01(\x0e2\x13.courier.v1.TlsModeR\atlsMode\x12\x1a\n" +
 	"\busername\x18\x05 \x01(\tR\busername\x12\"\n" +
 	"\bpassword\x18\x06 \x01(\tB\x06\xca\xf3\x18\x02\b\x01R\bpassword\x12\x1a\n" +
-	"\bdisabled\x18\a \x01(\bR\bdisabled\"N\n" +
+	"\bdisabled\x18\a \x01(\bR\bdisabled\x12\x1b\n" +
+	"\tsmtp_host\x18\b \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\t \x01(\x05R\bsmtpPort\x127\n" +
+	"\rsmtp_tls_mode\x18\n" +
+	" \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"N\n" +
 	"\x19CreateMailAccountResponse\x121\n" +
-	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\x86\x02\n" +
+	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"\xf9\x02\n" +
 	"\x18UpdateMailAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1b\n" +
@@ -3047,7 +3150,11 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\btls_mode\x18\x05 \x01(\x0e2\x13.courier.v1.TlsModeR\atlsMode\x12\x1a\n" +
 	"\busername\x18\x06 \x01(\tR\busername\x12\"\n" +
 	"\bpassword\x18\a \x01(\tB\x06\xca\xf3\x18\x02\b\x01R\bpassword\x12\x1a\n" +
-	"\bdisabled\x18\b \x01(\bR\bdisabled\"N\n" +
+	"\bdisabled\x18\b \x01(\bR\bdisabled\x12\x1b\n" +
+	"\tsmtp_host\x18\t \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\n" +
+	" \x01(\x05R\bsmtpPort\x127\n" +
+	"\rsmtp_tls_mode\x18\v \x01(\x0e2\x13.courier.v1.TlsModeR\vsmtpTlsMode\"N\n" +
 	"\x19UpdateMailAccountResponse\x121\n" +
 	"\aaccount\x18\x01 \x01(\v2\x17.courier.v1.MailAccountR\aaccount\"*\n" +
 	"\x18DeleteMailAccountRequest\x12\x0e\n" +
@@ -3127,14 +3234,16 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x12SendMailAttachment\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x18\n" +
-	"\acontent\x18\x03 \x01(\fR\acontent\"\xb3\x01\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\"\xd2\x01\n" +
 	"\x0fSendMailRequest\x12\x0e\n" +
 	"\x02to\x18\x01 \x03(\tR\x02to\x12\x0e\n" +
 	"\x02cc\x18\x02 \x03(\tR\x02cc\x12\x10\n" +
 	"\x03bcc\x18\x03 \x03(\tR\x03bcc\x12\x18\n" +
 	"\asubject\x18\x04 \x01(\tR\asubject\x12\x12\n" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12@\n" +
-	"\vattachments\x18\x06 \x03(\v2\x1e.courier.v1.SendMailAttachmentR\vattachments\"\x12\n" +
+	"\vattachments\x18\x06 \x03(\v2\x1e.courier.v1.SendMailAttachmentR\vattachments\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\a \x01(\x03R\taccountId\"\x12\n" +
 	"\x10SendMailResponse*_\n" +
 	"\aTlsMode\x12\x18\n" +
 	"\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x10\n" +
@@ -3221,41 +3330,44 @@ var file_courier_v1_mail_proto_depIdxs = []int32{
 	0,  // 0: courier.v1.MailAccount.tls_mode:type_name -> courier.v1.TlsMode
 	46, // 1: courier.v1.MailAccount.last_sync_at:type_name -> google.protobuf.Timestamp
 	46, // 2: courier.v1.MailAccount.created_at:type_name -> google.protobuf.Timestamp
-	1,  // 3: courier.v1.MailFolder.kind:type_name -> courier.v1.MailFolderKind
-	46, // 4: courier.v1.MailFolder.last_sync_at:type_name -> google.protobuf.Timestamp
-	3,  // 5: courier.v1.CreateMailFolderResponse.folder:type_name -> courier.v1.MailFolder
-	6,  // 6: courier.v1.MailMessageSummary.from:type_name -> courier.v1.MailAddress
-	6,  // 7: courier.v1.MailMessageSummary.to:type_name -> courier.v1.MailAddress
-	46, // 8: courier.v1.MailMessageSummary.sent_at:type_name -> google.protobuf.Timestamp
-	46, // 9: courier.v1.MailMessageSummary.internal_at:type_name -> google.protobuf.Timestamp
-	6,  // 10: courier.v1.MailMessage.from:type_name -> courier.v1.MailAddress
-	6,  // 11: courier.v1.MailMessage.to:type_name -> courier.v1.MailAddress
-	6,  // 12: courier.v1.MailMessage.cc:type_name -> courier.v1.MailAddress
-	46, // 13: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
-	46, // 14: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
-	7,  // 15: courier.v1.MailMessage.attachments:type_name -> courier.v1.MailAttachment
-	2,  // 16: courier.v1.ListMailAccountsResponse.accounts:type_name -> courier.v1.MailAccount
-	2,  // 17: courier.v1.GetMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	0,  // 18: courier.v1.CreateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
-	2,  // 19: courier.v1.CreateMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	0,  // 20: courier.v1.UpdateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
-	2,  // 21: courier.v1.UpdateMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	2,  // 22: courier.v1.TriggerMailSyncResponse.account:type_name -> courier.v1.MailAccount
-	3,  // 23: courier.v1.ListMailFoldersResponse.folders:type_name -> courier.v1.MailFolder
-	8,  // 24: courier.v1.ListMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	9,  // 25: courier.v1.GetMailMessageResponse.message:type_name -> courier.v1.MailMessage
-	8,  // 26: courier.v1.MarkMailMessageReadResponse.message:type_name -> courier.v1.MailMessageSummary
-	8,  // 27: courier.v1.MarkMailMessageUnreadResponse.message:type_name -> courier.v1.MailMessageSummary
-	8,  // 28: courier.v1.MoveMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
-	8,  // 29: courier.v1.MoveMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	39, // 30: courier.v1.MoveMailMessagesResponse.failures:type_name -> courier.v1.MoveMailMessageFailure
-	8,  // 31: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	43, // 32: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	0,  // 3: courier.v1.MailAccount.smtp_tls_mode:type_name -> courier.v1.TlsMode
+	1,  // 4: courier.v1.MailFolder.kind:type_name -> courier.v1.MailFolderKind
+	46, // 5: courier.v1.MailFolder.last_sync_at:type_name -> google.protobuf.Timestamp
+	3,  // 6: courier.v1.CreateMailFolderResponse.folder:type_name -> courier.v1.MailFolder
+	6,  // 7: courier.v1.MailMessageSummary.from:type_name -> courier.v1.MailAddress
+	6,  // 8: courier.v1.MailMessageSummary.to:type_name -> courier.v1.MailAddress
+	46, // 9: courier.v1.MailMessageSummary.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 10: courier.v1.MailMessageSummary.internal_at:type_name -> google.protobuf.Timestamp
+	6,  // 11: courier.v1.MailMessage.from:type_name -> courier.v1.MailAddress
+	6,  // 12: courier.v1.MailMessage.to:type_name -> courier.v1.MailAddress
+	6,  // 13: courier.v1.MailMessage.cc:type_name -> courier.v1.MailAddress
+	46, // 14: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 15: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
+	7,  // 16: courier.v1.MailMessage.attachments:type_name -> courier.v1.MailAttachment
+	2,  // 17: courier.v1.ListMailAccountsResponse.accounts:type_name -> courier.v1.MailAccount
+	2,  // 18: courier.v1.GetMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	0,  // 19: courier.v1.CreateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
+	0,  // 20: courier.v1.CreateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
+	2,  // 21: courier.v1.CreateMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	0,  // 22: courier.v1.UpdateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
+	0,  // 23: courier.v1.UpdateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
+	2,  // 24: courier.v1.UpdateMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	2,  // 25: courier.v1.TriggerMailSyncResponse.account:type_name -> courier.v1.MailAccount
+	3,  // 26: courier.v1.ListMailFoldersResponse.folders:type_name -> courier.v1.MailFolder
+	8,  // 27: courier.v1.ListMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	9,  // 28: courier.v1.GetMailMessageResponse.message:type_name -> courier.v1.MailMessage
+	8,  // 29: courier.v1.MarkMailMessageReadResponse.message:type_name -> courier.v1.MailMessageSummary
+	8,  // 30: courier.v1.MarkMailMessageUnreadResponse.message:type_name -> courier.v1.MailMessageSummary
+	8,  // 31: courier.v1.MoveMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
+	8,  // 32: courier.v1.MoveMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	39, // 33: courier.v1.MoveMailMessagesResponse.failures:type_name -> courier.v1.MoveMailMessageFailure
+	8,  // 34: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	43, // 35: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_courier_v1_mail_proto_init() }

@@ -3,10 +3,13 @@ package controllers
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/geekgonecrazy/courier/config"
+	"github.com/geekgonecrazy/courier/core/google"
+	"github.com/geekgonecrazy/courier/core/mailsend"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/scheduler"
 	courierv1 "github.com/geekgonecrazy/courier/models/courier/v1"
@@ -76,7 +79,8 @@ func (c *MailController) CreateMailAccount(ctx context.Context, req *courierv1.C
 	if strings.TrimSpace(req.GetPassword()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "password is required")
 	}
-	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername())
+	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername(),
+		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode())
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +90,8 @@ func (c *MailController) CreateMailAccount(ctx context.Context, req *courierv1.C
 	}
 	id, err := c.Store.MailAccounts().Create(ctx, &store.MailAccount{
 		UserID: uid, Label: patch.Label, Host: patch.Host, Port: patch.Port, TLSMode: tlsMode,
-		Username: patch.Username, PasswordEnc: enc, Enabled: !req.GetDisabled(), CreatedAt: c.Now(),
+		Username: patch.Username, SMTPHost: patch.SMTPHost, SMTPPort: patch.SMTPPort, SMTPTLSMode: patch.SMTPTLSMode,
+		PasswordEnc: enc, Enabled: !req.GetDisabled(), CreatedAt: c.Now(),
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "create mail account: %v", err)
@@ -108,13 +113,15 @@ func (c *MailController) UpdateMailAccount(ctx context.Context, req *courierv1.U
 	if _, err := c.Store.MailAccounts().Get(ctx, uid, req.GetId()); err != nil {
 		return nil, mapStoreErr(err, "mail account")
 	}
-	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername())
+	patch, tlsMode, err := validateMailSettings(req.GetLabel(), req.GetImapHost(), req.GetImapPort(), req.GetTlsMode(), req.GetUsername(),
+		req.GetSmtpHost(), req.GetSmtpPort(), req.GetSmtpTlsMode())
 	if err != nil {
 		return nil, err
 	}
 	p := store.MailAccountPatch{
 		Label: patch.Label, Host: patch.Host, Port: patch.Port, TLSMode: tlsMode,
-		Username: patch.Username, Enabled: !req.GetDisabled(),
+		Username: patch.Username, SMTPHost: patch.SMTPHost, SMTPPort: patch.SMTPPort, SMTPTLSMode: patch.SMTPTLSMode,
+		Enabled: !req.GetDisabled(),
 	}
 	if req.GetPassword() != "" {
 		if p.PasswordEnc, err = c.Mail.Secrets.Encrypt([]byte(req.GetPassword())); err != nil {
@@ -207,8 +214,12 @@ func (c *MailController) TriggerMailSync(ctx context.Context, req *courierv1.Tri
 // validateMailSettings normalizes connection settings and applies defaults:
 // the label falls back to the username, the port to the usual one for the
 // TLS mode, and an unspecified TLS mode means implicit TLS.
-func validateMailSettings(label, host string, port int32, tlsMode courierv1.TlsMode, username string) (store.MailAccountPatch, int32, error) {
-	p := store.MailAccountPatch{Host: strings.TrimSpace(host), Username: strings.TrimSpace(username), Label: strings.TrimSpace(label)}
+func validateMailSettings(label, host string, port int32, tlsMode courierv1.TlsMode, username string,
+	smtpHost string, smtpPort int32, smtpTLS courierv1.TlsMode) (store.MailAccountPatch, int32, error) {
+	p := store.MailAccountPatch{
+		Host: strings.TrimSpace(host), Username: strings.TrimSpace(username), Label: strings.TrimSpace(label),
+		SMTPHost: strings.TrimSpace(smtpHost), SMTPPort: smtpPort, SMTPTLSMode: int32(smtpTLS),
+	}
 	if p.Host == "" {
 		return p, 0, status.Error(codes.InvalidArgument, "imap_host is required")
 	}
@@ -230,6 +241,9 @@ func validateMailSettings(label, host string, port int32, tlsMode courierv1.TlsM
 	}
 	if port < 1 || port > 65535 {
 		return p, 0, status.Error(codes.InvalidArgument, "imap_port must be between 1 and 65535")
+	}
+	if smtpPort < 0 || smtpPort > 65535 {
+		return p, 0, status.Error(codes.InvalidArgument, "smtp_port must be between 0 and 65535 (0 picks the default)")
 	}
 	p.Port = port
 	return p, int32(tlsMode), nil
@@ -612,15 +626,129 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 
 // --- sending ---
 
-// SendMail never sends. Sending is not implemented; the config flag
-// mail.sending_enabled (off by default) is where a future implementation
-// gets switched on, deliberately.
+// maxSendAttachmentBytes bounds the total attachment size of one outgoing
+// message. The request already carries the attachments in memory, so this is
+// a sanity limit, not a transport limit.
+const maxSendAttachmentBytes = 25 << 20
+
+// parseSendAddresses parses the recipient strings of a SendMailRequest.
+// Blank entries are ignored.
+func parseSendAddresses(field string, list []string) ([]mail.Address, error) {
+	out := make([]mail.Address, 0, len(list))
+	for _, raw := range list {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		a, err := mail.ParseAddress(raw)
+		if err != nil || strings.ContainsAny(a.Address, "\r\n") || strings.ContainsAny(a.Name, "\r\n") {
+			return nil, status.Errorf(codes.InvalidArgument, "%s: %q is not a valid email address", field, raw)
+		}
+		out = append(out, *a)
+	}
+	return out, nil
+}
+
+// SendMail sends an email through the SMTP server of the chosen mail
+// account. It is reachable from the web UI only (the RPC is excluded from
+// the MCP tool surface) and is gated by mail.sending_enabled in config.
 func (c *MailController) SendMail(ctx context.Context, req *courierv1.SendMailRequest) (*courierv1.SendMailResponse, error) {
-	if _, err := userID(ctx); err != nil {
+	uid, err := userID(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if !c.Cfg.SendingEnabled {
-		return nil, status.Error(codes.FailedPrecondition, "Sending is not enabled yet")
+		return nil, status.Error(codes.FailedPrecondition, "Sending is not enabled on this server")
 	}
-	return nil, status.Error(codes.Unimplemented, "Sending is enabled in config but not implemented yet")
+	if req.GetAccountId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "account_id is required")
+	}
+	acct, err := c.Store.MailAccounts().Get(ctx, uid, req.GetAccountId())
+	if err != nil {
+		return nil, mapStoreErr(err, "mail account")
+	}
+	if !acct.Enabled {
+		return nil, status.Error(codes.FailedPrecondition, "mail account is disabled")
+	}
+	to, err := parseSendAddresses("to", req.GetTo())
+	if err != nil {
+		return nil, err
+	}
+	cc, err := parseSendAddresses("cc", req.GetCc())
+	if err != nil {
+		return nil, err
+	}
+	bcc, err := parseSendAddresses("bcc", req.GetBcc())
+	if err != nil {
+		return nil, err
+	}
+	if len(to)+len(cc)+len(bcc) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "at least one recipient (to, cc or bcc) is required")
+	}
+	if strings.ContainsAny(req.GetSubject(), "\r\n") {
+		return nil, status.Error(codes.InvalidArgument, "subject must not contain line breaks")
+	}
+	from := strings.TrimSpace(acct.Email)
+	if from == "" {
+		from = strings.TrimSpace(acct.Username)
+	}
+	fromAddr, err := mail.ParseAddress(from)
+	if err != nil || strings.ContainsAny(fromAddr.Address, "\r\n") || strings.ContainsAny(fromAddr.Name, "\r\n") {
+		return nil, status.Error(codes.FailedPrecondition, "the mail account's username is not an email address, so it cannot send mail")
+	}
+	var total int
+	atts := make([]mailsend.Attachment, 0, len(req.GetAttachments()))
+	for _, a := range req.GetAttachments() {
+		total += len(a.GetContent())
+		if total > maxSendAttachmentBytes {
+			return nil, status.Errorf(codes.InvalidArgument, "attachments are too large (at most %d MB in total)", maxSendAttachmentBytes>>20)
+		}
+		if strings.ContainsAny(a.GetFilename(), "\r\n") || strings.ContainsAny(a.GetContentType(), "\r\n") {
+			return nil, status.Error(codes.InvalidArgument, "attachment filename or content type contains a line break")
+		}
+		atts = append(atts, mailsend.Attachment{
+			Filename: a.GetFilename(), ContentType: a.GetContentType(), Content: a.GetContent(),
+		})
+	}
+
+	settings := mailsend.ResolveSettings(acct.Host, acct.SMTPHost, acct.SMTPPort, acct.SMTPTLSMode)
+	cfg := mailsend.Config{
+		Host: settings.Host, Port: settings.Port, TLS: settings.TLS,
+		Username: acct.Username, ConnectTimeout: c.Cfg.ConnectTimeout,
+	}
+	if acct.AuthType.IsGoogle() {
+		if c.Mail.Tokens == nil {
+			return nil, status.Error(codes.FailedPrecondition, "cannot send from this Google account: this server has no Google token source")
+		}
+		tokens := c.Mail.Tokens
+		cfg.Username = from
+		cfg.OAuth2 = func(ctx context.Context) (string, error) { return tokens.AccessToken(ctx, acct.PasswordEnc) }
+	} else {
+		password, err := c.Mail.Secrets.Decrypt(acct.PasswordEnc)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "decrypt password for account %d: %v", acct.ID, err)
+		}
+		cfg.Password = string(password)
+	}
+
+	sent, err := mailsend.Send(ctx, cfg, mailsend.Message{
+		From: *fromAddr, To: to, Cc: cc, Bcc: bcc,
+		Subject: req.GetSubject(), Text: req.GetBody(), Attachments: atts,
+	})
+	if err != nil {
+		if errors.Is(err, google.ErrRevoked) {
+			return nil, status.Error(codes.FailedPrecondition, "Google access was revoked; sign in again")
+		}
+		return nil, status.Errorf(codes.Unavailable, "could not send the message: %v", err)
+	}
+	// File a copy in the account's Sent folder for providers that do not
+	// save sent mail themselves. Gmail's SMTP server keeps the copy in
+	// Gmail's Sent Mail, so appending there too would duplicate it. The mail
+	// is already sent either way: failing to save the copy is only logged.
+	if !acct.AuthType.IsGoogle() {
+		if err := c.Mail.AppendToSent(ctx, acct, sent.Raw); err != nil && c.Mail.Logger != nil {
+			c.Mail.Logger.Warn("could not save sent message in the Sent folder", "account_id", acct.ID, "err", err)
+		}
+	}
+	return &courierv1.SendMailResponse{}, nil
 }

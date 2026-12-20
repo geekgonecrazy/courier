@@ -39,6 +39,10 @@ export interface MailAccount {
   imapPort: number;
   tlsMode: TlsMode;
   username: string;
+  // Effective outgoing (SMTP) settings: stored values with defaults filled in.
+  smtpHost: string;
+  smtpPort: number;
+  smtpTlsMode: TlsMode;
   enabled: boolean;
   lastSyncAt: string | null;
   lastError: string;

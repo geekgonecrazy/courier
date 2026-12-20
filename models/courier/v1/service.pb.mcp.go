@@ -74,7 +74,6 @@ func RegisterMailServiceMCPTools(server *mcp.Server, svc MailServiceServer, opts
 	moveMailMessageTool(server, svc, opts, schemas)
 	moveMailMessagesTool(server, svc, opts, schemas)
 	searchMailMessagesTool(server, svc, opts, schemas)
-	sendMailTool(server, svc, opts, schemas)
 
 	return schemas
 }
@@ -714,79 +713,6 @@ func searchMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCP
 		InputSchema: searchMailMessagesSchema,
 	}, handler)
 	schemas["search_mail_messages"] = searchMailMessagesSchema
-}
-
-// sendMailSchema is the input schema for the send_mail tool, generated from the
-// courier.v1.SendMailRequest message.
-var sendMailSchema = map[string]any{
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"attachments": map[string]any{
-			"items": map[string]any{
-				"additionalProperties": false,
-				"properties": map[string]any{
-					"content":     map[string]any{"type": "string"},
-					"contentType": map[string]any{"type": "string"},
-					"filename":    map[string]any{"type": "string"},
-				},
-				"type": "object",
-			},
-			"type": "array",
-		},
-		"bcc": map[string]any{
-			"items": map[string]any{"type": "string"},
-			"type":  "array",
-		},
-		"body": map[string]any{"type": "string"},
-		"cc": map[string]any{
-			"items": map[string]any{"type": "string"},
-			"type":  "array",
-		},
-		"subject": map[string]any{"type": "string"},
-		"to": map[string]any{
-			"items": map[string]any{"type": "string"},
-			"type":  "array",
-		},
-	},
-	"required": []string{"subject", "to"},
-	"type":     "object",
-}
-
-// sendMailTool registers the send_mail tool backed by MailService.SendMail.
-func sendMailTool(server *mcp.Server, svc MailServiceServer, opts *MCPToolsOptions, schemas map[string]any) {
-	handler := func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if opts != nil && opts.Scoper != nil {
-			if err := opts.Scoper(ctx, "write"); err != nil {
-				return errorResult(err.Error()), nil
-			}
-		}
-		var req SendMailRequest
-		if len(call.Params.Arguments) > 0 {
-			// Strict protojson: unknown fields error, so schema-excluded or
-			// misspelled arguments come back to the model as tool errors.
-			if err := (protojson.UnmarshalOptions{}).Unmarshal(call.Params.Arguments, &req); err != nil {
-				return errorResult(fmt.Sprintf("invalid arguments: %v", err)), nil
-			}
-		}
-		resp, err := svc.SendMail(ctx, &req)
-		if err != nil {
-			return errorResult(err.Error()), nil
-		}
-		b, err := (protojson.MarshalOptions{EmitUnpopulated: false}).Marshal(resp)
-		if err != nil {
-			return errorResult(fmt.Sprintf("encode response: %v", err)), nil
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil
-	}
-	if opts != nil && opts.Interceptor != nil {
-		handler = opts.Interceptor("send_mail", handler)
-	}
-	server.AddTool(&mcp.Tool{
-		Name:        "send_mail",
-		Description: "Send an email. Sending is not implemented yet: this tool always fails with a clear error until the server enables it.",
-		InputSchema: sendMailSchema,
-	}, handler)
-	schemas["send_mail"] = sendMailSchema
 }
 
 // RegisterCalendarServiceMCPTools registers each non-streaming method of the

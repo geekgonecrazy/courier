@@ -54,8 +54,8 @@ type MailConfig struct {
 	// base64-encoded (set ${MAIL_ENCRYPTION_KEY}). Generate with:
 	// go run ./cmd/genkeys
 	EncryptionKey string `yaml:"encryption_key"`
-	// SendingEnabled gates the SendMail API and MCP tool. Sending is not
-	// implemented, so this must stay false.
+	// SendingEnabled gates SendMail, the web UI's Compose and Send button.
+	// Sending is never an MCP tool. Off unless switched on deliberately.
 	SendingEnabled bool `yaml:"sending_enabled"`
 	// InitialFetch is how many of the newest messages to fetch per folder on
 	// the first sync. Older messages backfill in the background.

@@ -18,7 +18,7 @@
 
   const scopeDescriptions: Record<string, string> = {
     read: 'Search and read your mail, folders and calendar events',
-    write: 'Mark mail as read, trigger syncs and (once it exists) send mail'
+    write: 'Mark mail as read, move messages, create folders and trigger syncs'
   };
 
   onMount(async () => {

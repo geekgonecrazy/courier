@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/geekgonecrazy/courier/core/auth"
+	"github.com/geekgonecrazy/courier/core/mailsend"
 	courierv1 "github.com/geekgonecrazy/courier/models/courier/v1"
 	"github.com/geekgonecrazy/courier/store"
 	"google.golang.org/grpc/codes"
@@ -70,6 +71,9 @@ func tlsModeToProto(m int32) courierv1.TlsMode {
 }
 
 func mailAccountToProto(a *store.MailAccount) *courierv1.MailAccount {
+	// The effective SMTP settings: stored values with defaults derived from
+	// the IMAP host filled in, so the form shows what sending will use.
+	smtp := mailsend.ResolveSettings(a.Host, a.SMTPHost, a.SMTPPort, a.SMTPTLSMode)
 	return &courierv1.MailAccount{
 		Id:              a.ID,
 		Label:           a.Label,
@@ -78,6 +82,9 @@ func mailAccountToProto(a *store.MailAccount) *courierv1.MailAccount {
 		TlsMode:         tlsModeToProto(a.TLSMode),
 		Username:        a.Username,
 		Enabled:         a.Enabled,
+		SmtpHost:        smtp.Host,
+		SmtpPort:        smtp.Port,
+		SmtpTlsMode:     tlsModeToProto(smtp.TLS),
 		LastSyncAt:      tsFromPtr(a.LastSyncAt),
 		LastError:       a.LastError,
 		Syncing:         a.Syncing,

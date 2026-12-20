@@ -5,7 +5,8 @@ package courier.v1;
 import "google/protobuf/timestamp.proto";
 import "mcp/tools/v1/options.proto";
 
-// TlsMode describes how the connection to the IMAP server is encrypted.
+// TlsMode describes how the connection to a mail server is encrypted (IMAP
+// for reading and syncing, SMTP for sending).
 enum TlsMode {
   TLS_MODE_UNSPECIFIED = 0;
   // Implicit TLS: the connection is TLS from the first byte (imaps, usually
@@ -31,8 +32,9 @@ enum MailFolderKind {
   MAIL_FOLDER_KIND_OTHER = 7;
 }
 
-// MailAccount is an IMAP account the server syncs mail from. The IMAP
-// password is stored encrypted and is never returned by the API.
+// MailAccount is an IMAP account the server syncs mail from, and sends mail
+// through its SMTP server. The password is stored encrypted and is never
+// returned by the API.
 message MailAccount {
   int64 id = 1;
   string label = 2;
@@ -53,6 +55,14 @@ message MailAccount {
   // How much of the account is stored right now. Both grow while a sync runs.
   int64 folder_count = 13;
   int64 message_count = 14;
+  // Outgoing mail (SMTP) settings, used when sending from the web UI. When
+  // smtp_host is empty the server derives one from the IMAP host
+  // (imap.gmail.com → smtp.gmail.com, imap.* → smtp.*); an unspecified
+  // smtp_tls_mode defaults from the provider, and a zero smtp_port from the
+  // TLS mode (465, 587 or 25).
+  string smtp_host = 15;
+  int32 smtp_port = 16;
+  TlsMode smtp_tls_mode = 17;
 }
 
 // MailFolder is a mailbox on the IMAP server, named as the server reports it.
@@ -169,6 +179,11 @@ message CreateMailAccountRequest {
   // Create the account paused: it won't sync until it is enabled. Accounts
   // are enabled unless this is set.
   bool disabled = 7;
+  // Outgoing mail (SMTP) settings. Empty/unspecified/0 picks the defaults
+  // for the IMAP host (see MailAccount).
+  string smtp_host = 8;
+  int32 smtp_port = 9;
+  TlsMode smtp_tls_mode = 10;
 }
 message CreateMailAccountResponse {
   MailAccount account = 1;
@@ -186,6 +201,11 @@ message UpdateMailAccountRequest {
   string password = 7 [(mcp.tools.v1.field) = {excluded: true}];
   // A paused account doesn't sync until this is cleared.
   bool disabled = 8;
+  // Outgoing mail (SMTP) settings; empty/unspecified/0 picks the defaults
+  // for the IMAP host (see MailAccount).
+  string smtp_host = 9;
+  int32 smtp_port = 10;
+  TlsMode smtp_tls_mode = 11;
 }
 message UpdateMailAccountResponse {
   MailAccount account = 1;
@@ -348,6 +368,8 @@ message SendMailAttachment {
   bytes content = 3;
 }
 
+// SendMailRequest is one email to send from a mail account. Web UI only: not
+// an MCP tool.
 message SendMailRequest {
   repeated string to = 1;
   repeated string cc = 2;
@@ -356,5 +378,9 @@ message SendMailRequest {
   // Plain-text body.
   string body = 5;
   repeated SendMailAttachment attachments = 6;
+  // The mail account to send from: its address is the From, its credentials
+  // (or Google tokens) log in to the account's SMTP server, and it is the
+  // account's Sent folder that receives the copy.
+  int64 account_id = 7;
 }
 message SendMailResponse {}

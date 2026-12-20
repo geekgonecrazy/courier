@@ -19,6 +19,7 @@ import (
 
 	v1imap "github.com/emersion/go-imap"
 
+	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/store"
 )
 
@@ -814,6 +815,44 @@ func TestMoveMessagesUsesReportedUIDs(t *testing.T) {
 	}
 	if rows, _, err := h.st.MailMessages().List(ctx, h.user, store.MessageListFilter{FolderID: folders[0].ID}); err != nil || len(rows) != 0 {
 		t.Fatalf("the source folder still lists %d messages (%v)", len(rows), err)
+	}
+}
+
+// TestAppendToSent files a copy of an outgoing message in the Sent folder on
+// the server; the next sync pass stores it in the mailbox.
+func TestAppendToSent(t *testing.T) {
+	h := newHarness(t, smallConfig())
+	ctx := context.Background()
+	h.sync(t)
+	acct := h.account(t)
+	raw := []byte("From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Sent copy\r\n\r\nhello there\r\n")
+	if err := h.eng.AppendToSent(ctx, acct, raw); err != nil {
+		t.Fatalf("AppendToSent: %v", err)
+	}
+	if n := len(h.ts.Mailbox("Sent").Messages); n != 1 {
+		t.Fatalf("Sent on the server holds %d messages, want 1", n)
+	}
+	h.sync(t)
+	sentFolder := h.folderByName(t, "Sent")
+	msgs := h.list(t, sentFolder.ID)
+	if len(msgs) != 1 || msgs[0].Subject != "Sent copy" {
+		t.Fatalf("stored Sent messages = %v, want the appended copy", subjects(msgs))
+	}
+
+	// An account with no folders yet has no Sent folder to append to.
+	emptyID, err := h.st.MailAccounts().Create(ctx, &store.MailAccount{
+		UserID: h.user, Label: "empty", Host: h.ts.Host(), Port: h.ts.Port(), TLSMode: int32(TLSModeNone),
+		Username: imaptest.Username, PasswordEnc: acct.PasswordEnc, Enabled: true, CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := h.st.MailAccounts().GetForSync(ctx, emptyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.eng.AppendToSent(ctx, empty, raw); !errors.Is(err, ErrNoSentFolder) {
+		t.Fatalf("AppendToSent without a Sent folder = %v, want ErrNoSentFolder", err)
 	}
 }
 
