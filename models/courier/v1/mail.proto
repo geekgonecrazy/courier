@@ -326,6 +326,14 @@ message SearchMailMessagesRequest {
   // through the matches, newest first: pass the response's next_offset to
   // get the page after the one it came from.
   int32 offset = 6 [(mcp.tools.v1.field) = {description: "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page."}];
+  // Only messages in these folders are searched. Empty: every folder (of
+  // account_id, or every account when that is 0). Get folder IDs from
+  // list_mail_folders. Combining with exclude_folder_ids applies both: an
+  // excluded folder is left out even if it is listed here.
+  repeated int64 folder_ids = 7 [(mcp.tools.v1.field) = {description: "Only search messages in these folder IDs (from list_mail_folders). Leave empty to search every folder."}];
+  // Messages in these folders are left out of the results (for example a
+  // Trash or Sent folder).
+  repeated int64 exclude_folder_ids = 8 [(mcp.tools.v1.field) = {description: "Leave messages in these folder IDs out of the results (for example Trash or Sent)."}];
 }
 message SearchMailMessagesResponse {
   repeated MailMessageSummary messages = 1;

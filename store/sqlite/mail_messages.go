@@ -165,6 +165,14 @@ func (s *mailMessageStore) List(ctx context.Context, userID int64, f store.Messa
 	return out, next, nil
 }
 
+// placeholders returns n comma-separated SQL parameter markers ("?, ?, ?").
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
 // likeEscaper escapes the LIKE wildcards so user input matches literally
 // (the ESCAPE '\' clause is set on the generated conditions).
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -218,6 +226,18 @@ func (s *mailMessageStore) Search(ctx context.Context, userID int64, f store.Mes
 	if f.AccountID != 0 {
 		q += ` AND m.account_id = ?`
 		args = append(args, f.AccountID)
+	}
+	if len(f.FolderIDs) > 0 {
+		q += ` AND m.folder_id IN (` + placeholders(len(f.FolderIDs)) + `)`
+		for _, id := range f.FolderIDs {
+			args = append(args, id)
+		}
+	}
+	if len(f.ExcludeFolderIDs) > 0 {
+		q += ` AND m.folder_id NOT IN (` + placeholders(len(f.ExcludeFolderIDs)) + `)`
+		for _, id := range f.ExcludeFolderIDs {
+			args = append(args, id)
+		}
 	}
 	q += ` ORDER BY m.internal_at DESC, m.id DESC LIMIT ? OFFSET ?`
 	// Fetch one extra row to learn whether another page exists.

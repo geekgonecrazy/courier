@@ -2589,9 +2589,17 @@ type SearchMailMessagesRequest struct {
 	// Number of results to skip; default 0. Together with limit this pages
 	// through the matches, newest first: pass the response's next_offset to
 	// get the page after the one it came from.
-	Offset        int32 `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Offset int32 `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
+	// Only messages in these folders are searched. Empty: every folder (of
+	// account_id, or every account when that is 0). Get folder IDs from
+	// list_mail_folders. Combining with exclude_folder_ids applies both: an
+	// excluded folder is left out even if it is listed here.
+	FolderIds []int64 `protobuf:"varint,7,rep,packed,name=folder_ids,json=folderIds,proto3" json:"folder_ids,omitempty"`
+	// Messages in these folders are left out of the results (for example a
+	// Trash or Sent folder).
+	ExcludeFolderIds []int64 `protobuf:"varint,8,rep,packed,name=exclude_folder_ids,json=excludeFolderIds,proto3" json:"exclude_folder_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SearchMailMessagesRequest) Reset() {
@@ -2664,6 +2672,20 @@ func (x *SearchMailMessagesRequest) GetOffset() int32 {
 		return x.Offset
 	}
 	return 0
+}
+
+func (x *SearchMailMessagesRequest) GetFolderIds() []int64 {
+	if x != nil {
+		return x.FolderIds
+	}
+	return nil
+}
+
+func (x *SearchMailMessagesRequest) GetExcludeFolderIds() []int64 {
+	if x != nil {
+		return x.ExcludeFolderIds
+	}
+	return nil
 }
 
 type SearchMailMessagesResponse struct {
@@ -3086,7 +3108,7 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\x96\x01\n" +
 	"\x18MoveMailMessagesResponse\x12:\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\x12>\n" +
-	"\bfailures\x18\x02 \x03(\v2\".courier.v1.MoveMailMessageFailureR\bfailures\"\xac\x04\n" +
+	"\bfailures\x18\x02 \x03(\v2\".courier.v1.MoveMailMessageFailureR\bfailures\"\xc3\x06\n" +
 	"\x19SearchMailMessagesRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1d\n" +
 	"\n" +
@@ -3094,7 +3116,10 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x05limit\x18\x03 \x01(\x05BL\xca\xf3\x18H\x12FMaximum results to return in this page; defaults to 50, capped at 200.R\x05limit\x12r\n" +
 	"\x04from\x18\x04 \x01(\tB^\xca\xf3\x18Z\x12XOnly messages from this sender: matches the address or display name, case-insensitively.R\x04from\x12z\n" +
 	"\x02to\x18\x05 \x01(\tBj\xca\xf3\x18f\x12dOnly messages to this recipient (To or Cc): matches the address or display name, case-insensitively.R\x02to\x12\x85\x01\n" +
-	"\x06offset\x18\x06 \x01(\x05Bm\xca\xf3\x18i\x12gNumber of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.R\x06offset\"y\n" +
+	"\x06offset\x18\x06 \x01(\x05Bm\xca\xf3\x18i\x12gNumber of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.R\x06offset\x12\x8b\x01\n" +
+	"\n" +
+	"folder_ids\x18\a \x03(\x03Bl\xca\xf3\x18h\x12fOnly search messages in these folder IDs (from list_mail_folders). Leave empty to search every folder.R\tfolderIds\x12\x86\x01\n" +
+	"\x12exclude_folder_ids\x18\b \x03(\x03BX\xca\xf3\x18T\x12RLeave messages in these folder IDs out of the results (for example Trash or Sent).R\x10excludeFolderIds\"y\n" +
 	"\x1aSearchMailMessagesResponse\x12:\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\x12\x1f\n" +
 	"\vnext_offset\x18\x02 \x01(\x05R\n" +

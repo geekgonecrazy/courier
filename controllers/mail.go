@@ -572,6 +572,18 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	if strings.TrimSpace(req.GetQuery()) == "" && strings.TrimSpace(req.GetFrom()) == "" && strings.TrimSpace(req.GetTo()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "query, from, or to is required")
 	}
+	// Every folder named must be the user's own; an unknown or someone
+	// else's folder is refused rather than silently matching nothing.
+	for _, id := range req.GetFolderIds() {
+		if _, err := c.Store.MailFolders().Get(ctx, uid, id); err != nil {
+			return nil, mapStoreErr(err, "folder")
+		}
+	}
+	for _, id := range req.GetExcludeFolderIds() {
+		if _, err := c.Store.MailFolders().Get(ctx, uid, id); err != nil {
+			return nil, mapStoreErr(err, "folder")
+		}
+	}
 	limit := req.GetLimit()
 	if limit <= 0 {
 		limit = defaultPageSize
@@ -581,6 +593,7 @@ func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.
 	}
 	msgs, next, err := c.Store.MailMessages().Search(ctx, uid, store.MessageSearchFilter{
 		Query: req.GetQuery(), From: req.GetFrom(), To: req.GetTo(),
+		FolderIDs: req.GetFolderIds(), ExcludeFolderIDs: req.GetExcludeFolderIds(),
 		AccountID: req.GetAccountId(), Limit: limit, Offset: req.GetOffset(),
 	})
 	if err != nil {

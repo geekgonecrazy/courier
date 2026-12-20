@@ -558,3 +558,84 @@ func TestSearchBySenderAndRecipient(t *testing.T) {
 		t.Fatalf("other user's search = %v (%v)", subjects(hits), err)
 	}
 }
+
+func TestSearchByFolder(t *testing.T) {
+	st, u := openTestStore(t)
+	ctx := context.Background()
+	acctID, err := st.MailAccounts().Create(ctx, &store.MailAccount{UserID: u.ID, Label: "A", Host: "h", Port: 993,
+		TLSMode: 1, Username: "u", PasswordEnc: "enc", Enabled: true, CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	folders, err := st.MailFolders().SyncList(ctx, acctID, []store.FolderSpec{
+		{Name: "INBOX", Delimiter: "/", Kind: 1},
+		{Name: "Archive", Delimiter: "/", Kind: 6},
+		{Name: "Sent", Delimiter: "/", Kind: 2},
+	})
+	if err != nil || len(folders) != 3 {
+		t.Fatalf("folders = %v (%v)", folders, err)
+	}
+	inbox, archive, sent := folders[0], folders[1], folders[2]
+	for _, m := range []*store.MailMessage{
+		msg(inbox, 1, "Invoice inbox 1", "please pay invoice one", false),
+		msg(inbox, 2, "Invoice inbox 2", "please pay invoice two", false),
+		msg(archive, 3, "Invoice archived", "please pay invoice archived", false),
+		msg(sent, 4, "Invoice sent", "please pay invoice sent", false),
+	} {
+		if err := st.MailMessages().Upsert(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subjects := func(msgs []*store.MailMessage) []string {
+		out := make([]string, 0, len(msgs))
+		for _, m := range msgs {
+			out = append(out, m.Subject)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		f    store.MessageSearchFilter
+		want []string
+	}{
+		{"only one folder", store.MessageSearchFilter{Query: "invoice", FolderIDs: []int64{inbox.ID}},
+			[]string{"Invoice inbox 2", "Invoice inbox 1"}},
+		{"several folders", store.MessageSearchFilter{Query: "invoice", FolderIDs: []int64{inbox.ID, archive.ID}},
+			[]string{"Invoice archived", "Invoice inbox 2", "Invoice inbox 1"}},
+		{"exclude a folder", store.MessageSearchFilter{Query: "invoice", ExcludeFolderIDs: []int64{inbox.ID}},
+			[]string{"Invoice sent", "Invoice archived"}},
+		{"selection and exclusion combine", store.MessageSearchFilter{Query: "invoice",
+			FolderIDs: []int64{inbox.ID, archive.ID, sent.ID}, ExcludeFolderIDs: []int64{sent.ID}},
+			[]string{"Invoice archived", "Invoice inbox 2", "Invoice inbox 1"}},
+		{"exclusion wins over selection", store.MessageSearchFilter{Query: "invoice",
+			FolderIDs: []int64{inbox.ID}, ExcludeFolderIDs: []int64{inbox.ID}}, nil},
+		{"folder filter composes with from", store.MessageSearchFilter{Query: "invoice", From: "alice",
+			FolderIDs: []int64{archive.ID}}, []string{"Invoice archived"}},
+		{"folder filter without full-text query", store.MessageSearchFilter{From: "alice",
+			ExcludeFolderIDs: []int64{sent.ID}}, []string{"Invoice archived", "Invoice inbox 2", "Invoice inbox 1"}},
+	} {
+		if tc.f.Limit == 0 {
+			tc.f.Limit = 10
+		}
+		hits, _, err := st.MailMessages().Search(ctx, u.ID, tc.f)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if got := subjects(hits); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// Folder filters page like any other search.
+	hits, next, err := st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{
+		Query: "invoice", FolderIDs: []int64{inbox.ID, archive.ID}, ExcludeFolderIDs: []int64{sent.ID}, Limit: 2})
+	if err != nil || fmt.Sprint(subjects(hits)) != "[Invoice archived Invoice inbox 2]" || next == nil || *next != 2 {
+		t.Fatalf("paged folder search page 1 = %v, next %v, err %v", subjects(hits), next, err)
+	}
+	hits, next, err = st.MailMessages().Search(ctx, u.ID, store.MessageSearchFilter{
+		Query: "invoice", FolderIDs: []int64{inbox.ID, archive.ID}, ExcludeFolderIDs: []int64{sent.ID}, Limit: 2, Offset: 2})
+	if err != nil || fmt.Sprint(subjects(hits)) != "[Invoice inbox 1]" || next != nil {
+		t.Fatalf("paged folder search page 2 = %v, next %v, err %v", subjects(hits), next, err)
+	}
+}

@@ -1263,6 +1263,30 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          },
+          {
+            "name": "folderIds",
+            "description": "Only messages in these folders are searched. Empty: every folder (of\naccount_id, or every account when that is 0). Get folder IDs from\nlist_mail_folders. Combining with exclude_folder_ids applies both: an\nexcluded folder is left out even if it is listed here.",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "int64"
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "excludeFolderIds",
+            "description": "Messages in these folders are left out of the results (for example a\nTrash or Sent folder).",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "int64"
+            },
+            "collectionFormat": "multi"
           }
         ],
         "tags": [

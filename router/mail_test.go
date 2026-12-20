@@ -722,6 +722,35 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 		t.Fatalf("archive on the server holds %d messages after move_mail_messages, want 2", n)
 	}
 
+	// Search can be limited to folders or exclude them: after the move,
+	// Archive holds "invoice 4" and the message without "invoice".
+	for _, tc := range []struct {
+		args string
+		want int
+	}{
+		{fmt.Sprintf(`{"query":"invoice","folderIds":[%q]}`, archiveID), 1},
+		{fmt.Sprintf(`{"query":"invoice","excludeFolderIds":[%q]}`, archiveID), 3},
+		{fmt.Sprintf(`{"query":"invoice","folderIds":[%q],"excludeFolderIds":[%q]}`, archiveID, archiveID), 0},
+		{fmt.Sprintf(`{"query":"invoice","folderIds":[%q,%q]}`, folderID, archiveID), 4},
+	} {
+		out = mcpCall(t, client, srv.URL, access, "tools/call",
+			`{"name":"search_mail_messages","arguments":`+tc.args+`}`)
+		res, isErr := toolResult(t, out)
+		got := 0
+		if list, ok := res["messages"].([]any); ok {
+			got = len(list)
+		}
+		if isErr || got != tc.want {
+			t.Fatalf("search_mail_messages %s: isErr=%v got %d messages, want %d (%v)", tc.args, isErr, got, tc.want, res)
+		}
+	}
+	// A folder that is not the user's is refused, not silently ignored.
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		`{"name":"search_mail_messages","arguments":{"query":"invoice","folderIds":["999999"]}}`)
+	if _, isErr := toolResult(t, out); !isErr {
+		t.Fatalf("search_mail_messages with an unknown folder succeeded: %v", out)
+	}
+
 	// Sending is a tool that always explains itself.
 	out = mcpCall(t, client, srv.URL, access, "tools/call",
 		`{"name":"send_mail","arguments":{"to":["x@example.com"],"subject":"hi"}}`)

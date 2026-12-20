@@ -168,14 +168,14 @@ type OAuthCodeStore interface {
 // MailAccount is an IMAP account. PasswordEnc is ciphertext (core/secret);
 // it is loaded only by the code that needs to connect.
 type MailAccount struct {
-	ID              int64
-	UserID          int64
-	Label           string
-	Host            string
-	Port            int32
-	TLSMode         int32 // mirrors courierv1.TlsMode
-	Username        string
-	PasswordEnc     string
+	ID          int64
+	UserID      int64
+	Label       string
+	Host        string
+	Port        int32
+	TLSMode     int32 // mirrors courierv1.TlsMode
+	Username    string
+	PasswordEnc string
 	// Email, AuthType and GoogleLink describe how the account signs in.
 	// A Google account carries the Google address here, is AuthTypeGoogle,
 	// and shares its GoogleLink with the calendar account connected by the
@@ -338,8 +338,13 @@ type MessageSearchFilter struct {
 	From string
 	// To matches a recipient's (To or Cc) address or display name,
 	// case-insensitive substring.
-	To        string
-	AccountID int64
+	To string
+	// FolderIDs limits the search to messages in these folders; empty
+	// searches every folder.
+	FolderIDs []int64
+	// ExcludeFolderIDs leaves messages in these folders out of the results.
+	ExcludeFolderIDs []int64
+	AccountID        int64
 	// Limit is the page size (0 defaults to 50); Offset how many of the
 	// newest matches to skip.
 	Limit  int32
@@ -407,10 +412,10 @@ type CalendarAccount struct {
 	AuthType   AuthType
 	GoogleLink string
 	Enabled    bool
-	Syncing     bool
-	LastSyncAt  *time.Time
-	LastError   string
-	CreatedAt   time.Time
+	Syncing    bool
+	LastSyncAt *time.Time
+	LastError  string
+	CreatedAt  time.Time
 	// CalendarCount and EventCount are how much of the account is stored
 	// right now; they grow while a sync runs.
 	CalendarCount int64

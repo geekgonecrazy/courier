@@ -660,11 +660,21 @@ var searchMailMessagesSchema = map[string]any{
 	"additionalProperties": false,
 	"properties": map[string]any{
 		"accountId": map[string]any{"type": "integer"},
-		"from":      map[string]any{"description": "Only messages from this sender: matches the address or display name, case-insensitively.", "type": "string"},
-		"limit":     map[string]any{"description": "Maximum results to return in this page; defaults to 50, capped at 200.", "type": "integer"},
-		"offset":    map[string]any{"description": "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.", "type": "integer"},
-		"query":     map[string]any{"type": "string"},
-		"to":        map[string]any{"description": "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively.", "type": "string"},
+		"excludeFolderIds": map[string]any{
+			"description": "Leave messages in these folder IDs out of the results (for example Trash or Sent).",
+			"items":       map[string]any{"type": "integer"},
+			"type":        "array",
+		},
+		"folderIds": map[string]any{
+			"description": "Only search messages in these folder IDs (from list_mail_folders). Leave empty to search every folder.",
+			"items":       map[string]any{"type": "integer"},
+			"type":        "array",
+		},
+		"from":   map[string]any{"description": "Only messages from this sender: matches the address or display name, case-insensitively.", "type": "string"},
+		"limit":  map[string]any{"description": "Maximum results to return in this page; defaults to 50, capped at 200.", "type": "integer"},
+		"offset": map[string]any{"description": "Number of results to skip (default 0). Pass the previous response's next_offset to fetch the next page.", "type": "integer"},
+		"query":  map[string]any{"type": "string"},
+		"to":     map[string]any{"description": "Only messages to this recipient (To or Cc): matches the address or display name, case-insensitively.", "type": "string"},
 	},
 	"type": "object",
 }
@@ -700,7 +710,7 @@ func searchMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCP
 	}
 	server.AddTool(&mcp.Tool{
 		Name:        "search_mail_messages",
-		Description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account; results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page.",
+		Description: "Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account, folder_ids to search only chosen folders (from list_mail_folders), or exclude_folder_ids to leave folders out. Results are newest first. Page through results with limit and offset: when the response carries next_offset there may be more, so pass it as offset for the next page.",
 		InputSchema: searchMailMessagesSchema,
 	}, handler)
 	schemas["search_mail_messages"] = searchMailMessagesSchema
