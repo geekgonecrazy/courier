@@ -235,10 +235,10 @@ func TestOAuthMCPFlow(t *testing.T) {
 	for _, tool := range toolList {
 		names[tool.(map[string]any)["name"].(string)] = true
 	}
-	if len(toolList) != 19 {
-		t.Fatalf("expected 19 tools, got %d: %v", len(toolList), names)
+	if len(toolList) != 20 {
+		t.Fatalf("expected 20 tools, got %d: %v", len(toolList), names)
 	}
-	for _, name := range []string{"list_mail_messages", "get_mail_message", "move_mail_message", "create_mail_folder", "mark_mail_message_unread", "list_calendar_events", "send_mail"} {
+	for _, name := range []string{"list_mail_messages", "get_mail_message", "move_mail_message", "move_mail_messages", "create_mail_folder", "mark_mail_message_unread", "list_calendar_events", "send_mail"} {
 		if !names[name] {
 			t.Errorf("tool %q missing from tools/list", name)
 		}

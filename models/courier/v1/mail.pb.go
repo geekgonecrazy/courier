@@ -2400,6 +2400,173 @@ func (x *MoveMailMessageResponse) GetMessage() *MailMessageSummary {
 	return nil
 }
 
+// MoveMailMessagesRequest files several messages in another folder in one
+// call. Every message must belong to the same mail account as the
+// destination folder; the messages may come from different folders of it.
+type MoveMailMessagesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// IDs of the messages to move. At most 100 per call; duplicates are
+	// ignored.
+	Ids                 []int64 `protobuf:"varint,1,rep,packed,name=ids,proto3" json:"ids,omitempty"`
+	DestinationFolderId int64   `protobuf:"varint,2,opt,name=destination_folder_id,json=destinationFolderId,proto3" json:"destination_folder_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *MoveMailMessagesRequest) Reset() {
+	*x = MoveMailMessagesRequest{}
+	mi := &file_courier_v1_mail_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveMailMessagesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveMailMessagesRequest) ProtoMessage() {}
+
+func (x *MoveMailMessagesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_courier_v1_mail_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveMailMessagesRequest.ProtoReflect.Descriptor instead.
+func (*MoveMailMessagesRequest) Descriptor() ([]byte, []int) {
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *MoveMailMessagesRequest) GetIds() []int64 {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+func (x *MoveMailMessagesRequest) GetDestinationFolderId() int64 {
+	if x != nil {
+		return x.DestinationFolderId
+	}
+	return 0
+}
+
+// MoveMailMessageFailure is one message of a batch that could not be moved.
+type MoveMailMessageFailure struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Why the message was not moved, in words fit for the caller (or model):
+	// gone from the server, already in the destination, message not found.
+	Error         string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveMailMessageFailure) Reset() {
+	*x = MoveMailMessageFailure{}
+	mi := &file_courier_v1_mail_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveMailMessageFailure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveMailMessageFailure) ProtoMessage() {}
+
+func (x *MoveMailMessageFailure) ProtoReflect() protoreflect.Message {
+	mi := &file_courier_v1_mail_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveMailMessageFailure.ProtoReflect.Descriptor instead.
+func (*MoveMailMessageFailure) Descriptor() ([]byte, []int) {
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *MoveMailMessageFailure) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *MoveMailMessageFailure) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type MoveMailMessagesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The messages that were moved, in the order their IDs were given.
+	Messages []*MailMessageSummary `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	// Messages that were not moved, with the reason. A move of the others
+	// still happened: a batch can partly succeed.
+	Failures      []*MoveMailMessageFailure `protobuf:"bytes,2,rep,name=failures,proto3" json:"failures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveMailMessagesResponse) Reset() {
+	*x = MoveMailMessagesResponse{}
+	mi := &file_courier_v1_mail_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveMailMessagesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveMailMessagesResponse) ProtoMessage() {}
+
+func (x *MoveMailMessagesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_courier_v1_mail_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveMailMessagesResponse.ProtoReflect.Descriptor instead.
+func (*MoveMailMessagesResponse) Descriptor() ([]byte, []int) {
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *MoveMailMessagesResponse) GetMessages() []*MailMessageSummary {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+func (x *MoveMailMessagesResponse) GetFailures() []*MoveMailMessageFailure {
+	if x != nil {
+		return x.Failures
+	}
+	return nil
+}
+
 // SearchMailMessagesRequest runs a full-text search over subjects,
 // participants and plain-text bodies of present messages, optionally
 // narrowed by sender and recipient.
@@ -2425,7 +2592,7 @@ type SearchMailMessagesRequest struct {
 
 func (x *SearchMailMessagesRequest) Reset() {
 	*x = SearchMailMessagesRequest{}
-	mi := &file_courier_v1_mail_proto_msgTypes[36]
+	mi := &file_courier_v1_mail_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2437,7 +2604,7 @@ func (x *SearchMailMessagesRequest) String() string {
 func (*SearchMailMessagesRequest) ProtoMessage() {}
 
 func (x *SearchMailMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_courier_v1_mail_proto_msgTypes[36]
+	mi := &file_courier_v1_mail_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2450,7 +2617,7 @@ func (x *SearchMailMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMailMessagesRequest.ProtoReflect.Descriptor instead.
 func (*SearchMailMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_courier_v1_mail_proto_rawDescGZIP(), []int{36}
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SearchMailMessagesRequest) GetQuery() string {
@@ -2497,7 +2664,7 @@ type SearchMailMessagesResponse struct {
 
 func (x *SearchMailMessagesResponse) Reset() {
 	*x = SearchMailMessagesResponse{}
-	mi := &file_courier_v1_mail_proto_msgTypes[37]
+	mi := &file_courier_v1_mail_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2676,7 @@ func (x *SearchMailMessagesResponse) String() string {
 func (*SearchMailMessagesResponse) ProtoMessage() {}
 
 func (x *SearchMailMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_courier_v1_mail_proto_msgTypes[37]
+	mi := &file_courier_v1_mail_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2689,7 @@ func (x *SearchMailMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMailMessagesResponse.ProtoReflect.Descriptor instead.
 func (*SearchMailMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_courier_v1_mail_proto_rawDescGZIP(), []int{37}
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SearchMailMessagesResponse) GetMessages() []*MailMessageSummary {
@@ -2543,7 +2710,7 @@ type SendMailAttachment struct {
 
 func (x *SendMailAttachment) Reset() {
 	*x = SendMailAttachment{}
-	mi := &file_courier_v1_mail_proto_msgTypes[38]
+	mi := &file_courier_v1_mail_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2555,7 +2722,7 @@ func (x *SendMailAttachment) String() string {
 func (*SendMailAttachment) ProtoMessage() {}
 
 func (x *SendMailAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_courier_v1_mail_proto_msgTypes[38]
+	mi := &file_courier_v1_mail_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2568,7 +2735,7 @@ func (x *SendMailAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMailAttachment.ProtoReflect.Descriptor instead.
 func (*SendMailAttachment) Descriptor() ([]byte, []int) {
-	return file_courier_v1_mail_proto_rawDescGZIP(), []int{38}
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *SendMailAttachment) GetFilename() string {
@@ -2607,7 +2774,7 @@ type SendMailRequest struct {
 
 func (x *SendMailRequest) Reset() {
 	*x = SendMailRequest{}
-	mi := &file_courier_v1_mail_proto_msgTypes[39]
+	mi := &file_courier_v1_mail_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2619,7 +2786,7 @@ func (x *SendMailRequest) String() string {
 func (*SendMailRequest) ProtoMessage() {}
 
 func (x *SendMailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_courier_v1_mail_proto_msgTypes[39]
+	mi := &file_courier_v1_mail_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2632,7 +2799,7 @@ func (x *SendMailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMailRequest.ProtoReflect.Descriptor instead.
 func (*SendMailRequest) Descriptor() ([]byte, []int) {
-	return file_courier_v1_mail_proto_rawDescGZIP(), []int{39}
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SendMailRequest) GetTo() []string {
@@ -2685,7 +2852,7 @@ type SendMailResponse struct {
 
 func (x *SendMailResponse) Reset() {
 	*x = SendMailResponse{}
-	mi := &file_courier_v1_mail_proto_msgTypes[40]
+	mi := &file_courier_v1_mail_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2697,7 +2864,7 @@ func (x *SendMailResponse) String() string {
 func (*SendMailResponse) ProtoMessage() {}
 
 func (x *SendMailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_courier_v1_mail_proto_msgTypes[40]
+	mi := &file_courier_v1_mail_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2710,7 +2877,7 @@ func (x *SendMailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMailResponse.ProtoReflect.Descriptor instead.
 func (*SendMailResponse) Descriptor() ([]byte, []int) {
-	return file_courier_v1_mail_proto_rawDescGZIP(), []int{40}
+	return file_courier_v1_mail_proto_rawDescGZIP(), []int{43}
 }
 
 var File_courier_v1_mail_proto protoreflect.FileDescriptor
@@ -2889,7 +3056,16 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x122\n" +
 	"\x15destination_folder_id\x18\x02 \x01(\x03R\x13destinationFolderId\"S\n" +
 	"\x17MoveMailMessageResponse\x128\n" +
-	"\amessage\x18\x01 \x01(\v2\x1e.courier.v1.MailMessageSummaryR\amessage\"\xd6\x02\n" +
+	"\amessage\x18\x01 \x01(\v2\x1e.courier.v1.MailMessageSummaryR\amessage\"_\n" +
+	"\x17MoveMailMessagesRequest\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\x03R\x03ids\x122\n" +
+	"\x15destination_folder_id\x18\x02 \x01(\x03R\x13destinationFolderId\">\n" +
+	"\x16MoveMailMessageFailure\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x96\x01\n" +
+	"\x18MoveMailMessagesResponse\x12:\n" +
+	"\bmessages\x18\x01 \x03(\v2\x1e.courier.v1.MailMessageSummaryR\bmessages\x12>\n" +
+	"\bfailures\x18\x02 \x03(\v2\".courier.v1.MoveMailMessageFailureR\bfailures\"\xd6\x02\n" +
 	"\x19SearchMailMessagesRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1d\n" +
 	"\n" +
@@ -2942,7 +3118,7 @@ func file_courier_v1_mail_proto_rawDescGZIP() []byte {
 }
 
 var file_courier_v1_mail_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_courier_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_courier_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_courier_v1_mail_proto_goTypes = []any{
 	(TlsMode)(0),                          // 0: courier.v1.TlsMode
 	(MailFolderKind)(0),                   // 1: courier.v1.MailFolderKind
@@ -2982,29 +3158,32 @@ var file_courier_v1_mail_proto_goTypes = []any{
 	(*DeleteMailMessageResponse)(nil),     // 35: courier.v1.DeleteMailMessageResponse
 	(*MoveMailMessageRequest)(nil),        // 36: courier.v1.MoveMailMessageRequest
 	(*MoveMailMessageResponse)(nil),       // 37: courier.v1.MoveMailMessageResponse
-	(*SearchMailMessagesRequest)(nil),     // 38: courier.v1.SearchMailMessagesRequest
-	(*SearchMailMessagesResponse)(nil),    // 39: courier.v1.SearchMailMessagesResponse
-	(*SendMailAttachment)(nil),            // 40: courier.v1.SendMailAttachment
-	(*SendMailRequest)(nil),               // 41: courier.v1.SendMailRequest
-	(*SendMailResponse)(nil),              // 42: courier.v1.SendMailResponse
-	(*timestamppb.Timestamp)(nil),         // 43: google.protobuf.Timestamp
+	(*MoveMailMessagesRequest)(nil),       // 38: courier.v1.MoveMailMessagesRequest
+	(*MoveMailMessageFailure)(nil),        // 39: courier.v1.MoveMailMessageFailure
+	(*MoveMailMessagesResponse)(nil),      // 40: courier.v1.MoveMailMessagesResponse
+	(*SearchMailMessagesRequest)(nil),     // 41: courier.v1.SearchMailMessagesRequest
+	(*SearchMailMessagesResponse)(nil),    // 42: courier.v1.SearchMailMessagesResponse
+	(*SendMailAttachment)(nil),            // 43: courier.v1.SendMailAttachment
+	(*SendMailRequest)(nil),               // 44: courier.v1.SendMailRequest
+	(*SendMailResponse)(nil),              // 45: courier.v1.SendMailResponse
+	(*timestamppb.Timestamp)(nil),         // 46: google.protobuf.Timestamp
 }
 var file_courier_v1_mail_proto_depIdxs = []int32{
 	0,  // 0: courier.v1.MailAccount.tls_mode:type_name -> courier.v1.TlsMode
-	43, // 1: courier.v1.MailAccount.last_sync_at:type_name -> google.protobuf.Timestamp
-	43, // 2: courier.v1.MailAccount.created_at:type_name -> google.protobuf.Timestamp
+	46, // 1: courier.v1.MailAccount.last_sync_at:type_name -> google.protobuf.Timestamp
+	46, // 2: courier.v1.MailAccount.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 3: courier.v1.MailFolder.kind:type_name -> courier.v1.MailFolderKind
-	43, // 4: courier.v1.MailFolder.last_sync_at:type_name -> google.protobuf.Timestamp
+	46, // 4: courier.v1.MailFolder.last_sync_at:type_name -> google.protobuf.Timestamp
 	3,  // 5: courier.v1.CreateMailFolderResponse.folder:type_name -> courier.v1.MailFolder
 	6,  // 6: courier.v1.MailMessageSummary.from:type_name -> courier.v1.MailAddress
 	6,  // 7: courier.v1.MailMessageSummary.to:type_name -> courier.v1.MailAddress
-	43, // 8: courier.v1.MailMessageSummary.sent_at:type_name -> google.protobuf.Timestamp
-	43, // 9: courier.v1.MailMessageSummary.internal_at:type_name -> google.protobuf.Timestamp
+	46, // 8: courier.v1.MailMessageSummary.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 9: courier.v1.MailMessageSummary.internal_at:type_name -> google.protobuf.Timestamp
 	6,  // 10: courier.v1.MailMessage.from:type_name -> courier.v1.MailAddress
 	6,  // 11: courier.v1.MailMessage.to:type_name -> courier.v1.MailAddress
 	6,  // 12: courier.v1.MailMessage.cc:type_name -> courier.v1.MailAddress
-	43, // 13: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
-	43, // 14: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
+	46, // 13: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 14: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
 	7,  // 15: courier.v1.MailMessage.attachments:type_name -> courier.v1.MailAttachment
 	2,  // 16: courier.v1.ListMailAccountsResponse.accounts:type_name -> courier.v1.MailAccount
 	2,  // 17: courier.v1.GetMailAccountResponse.account:type_name -> courier.v1.MailAccount
@@ -3019,13 +3198,15 @@ var file_courier_v1_mail_proto_depIdxs = []int32{
 	8,  // 26: courier.v1.MarkMailMessageReadResponse.message:type_name -> courier.v1.MailMessageSummary
 	8,  // 27: courier.v1.MarkMailMessageUnreadResponse.message:type_name -> courier.v1.MailMessageSummary
 	8,  // 28: courier.v1.MoveMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
-	8,  // 29: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	40, // 30: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	8,  // 29: courier.v1.MoveMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	39, // 30: courier.v1.MoveMailMessagesResponse.failures:type_name -> courier.v1.MoveMailMessageFailure
+	8,  // 31: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	43, // 32: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_courier_v1_mail_proto_init() }
@@ -3039,7 +3220,7 @@ func file_courier_v1_mail_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_courier_v1_mail_proto_rawDesc), len(file_courier_v1_mail_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   41,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -280,6 +280,30 @@ message MoveMailMessageResponse {
   MailMessageSummary message = 1;
 }
 
+// MoveMailMessagesRequest files several messages in another folder in one
+// call. Every message must belong to the same mail account as the
+// destination folder; the messages may come from different folders of it.
+message MoveMailMessagesRequest {
+  // IDs of the messages to move. At most 100 per call; duplicates are
+  // ignored.
+  repeated int64 ids = 1;
+  int64 destination_folder_id = 2;
+}
+// MoveMailMessageFailure is one message of a batch that could not be moved.
+message MoveMailMessageFailure {
+  int64 id = 1;
+  // Why the message was not moved, in words fit for the caller (or model):
+  // gone from the server, already in the destination, message not found.
+  string error = 2;
+}
+message MoveMailMessagesResponse {
+  // The messages that were moved, in the order their IDs were given.
+  repeated MailMessageSummary messages = 1;
+  // Messages that were not moved, with the reason. A move of the others
+  // still happened: a batch can partly succeed.
+  repeated MoveMailMessageFailure failures = 2;
+}
+
 // SearchMailMessagesRequest runs a full-text search over subjects,
 // participants and plain-text bodies of present messages, optionally
 // narrowed by sender and recipient.

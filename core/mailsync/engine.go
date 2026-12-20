@@ -615,6 +615,199 @@ func (e *Engine) CreateFolder(ctx context.Context, acct *store.MailAccount, name
 	return nil, fmt.Errorf("folder %q was created on the mail server but is not in its folder list yet; it appears after the next sync", name)
 }
 
+// MoveOutcome is what happened to one message of a MoveMessages batch: Err
+// is nil when the message was moved, otherwise the reason it was not.
+type MoveOutcome struct {
+	MessageID int64
+	Err       error
+}
+
+// MoveMessages moves several messages of one account to the same destination
+// folder on the mail server, then relocates the stored rows to match so each
+// keeps its ID. It returns one outcome per input message, in the same order.
+//
+// Messages already in dest fail with ErrSameFolder; messages no longer on
+// the server fail with ErrMessageGone; a message of another account fails on
+// its own. The rest still move. Per source folder the pass makes one SELECT,
+// one UID SEARCH and one MOVE.
+func (e *Engine) MoveMessages(ctx context.Context, acct *store.MailAccount, msgs []*store.MailMessage, dest *store.MailFolder) []MoveOutcome {
+	dial := func(ctx context.Context) (Conn, error) {
+		cfg, err := e.connConfig(acct)
+		if err != nil {
+			return nil, err
+		}
+		return Dial(ctx, cfg)
+	}
+	return e.moveMessages(ctx, acct, msgs, dest, dial)
+}
+
+// moveMessages is MoveMessages with the connection supplied by the caller.
+func (e *Engine) moveMessages(ctx context.Context, acct *store.MailAccount, msgs []*store.MailMessage, dest *store.MailFolder,
+	dial func(context.Context) (Conn, error)) []MoveOutcome {
+	outcomes := make([]MoveOutcome, len(msgs))
+	done := make([]bool, len(msgs))
+	for i, m := range msgs {
+		outcomes[i].MessageID = m.ID
+	}
+	failAll := func(err error) {
+		for i := range outcomes {
+			outcomes[i].Err = err
+		}
+	}
+	switch {
+	case dest.AccountID != acct.ID:
+		failAll(errors.New("destination folder belongs to another mail account"))
+		return outcomes
+	case !dest.Present:
+		failAll(fmt.Errorf("folder %q is no longer on the mail server; sync and retry", dest.Name))
+		return outcomes
+	}
+
+	type groupKey struct {
+		folderID int64
+		validity uint32
+	}
+	type group struct {
+		key     groupKey
+		indexes []int
+	}
+	var groups []*group
+	byKey := map[groupKey]*group{}
+	for i, m := range msgs {
+		switch {
+		case m.AccountID != acct.ID:
+			outcomes[i].Err = errors.New("message belongs to another mail account")
+			continue
+		case m.FolderID == dest.ID:
+			outcomes[i].Err = ErrSameFolder
+			continue
+		}
+		k := groupKey{m.FolderID, m.UIDValidity}
+		g := byKey[k]
+		if g == nil {
+			g = &group{key: k}
+			byKey[k] = g
+			groups = append(groups, g)
+		}
+		g.indexes = append(g.indexes, i)
+	}
+	if len(groups) == 0 {
+		return outcomes
+	}
+
+	poolErr := e.Pool.With(ctx, acct.ID, dial, func(c Conn) error {
+		for _, g := range groups {
+			e.moveGroup(ctx, c, msgs, g.indexes, g.key.folderID, g.key.validity, dest, outcomes, done)
+		}
+		return nil
+	})
+	if poolErr != nil {
+		for i := range outcomes {
+			if !done[i] && outcomes[i].Err == nil {
+				outcomes[i].Err = poolErr
+			}
+		}
+	}
+	return outcomes
+}
+
+// moveGroup moves the messages at indexes (all in one source folder under
+// one UIDVALIDITY) on the connection c, filling outcomes (and marking
+// moved ones in done).
+func (e *Engine) moveGroup(ctx context.Context, c Conn, msgs []*store.MailMessage, indexes []int,
+	folderID int64, validity uint32, dest *store.MailFolder, outcomes []MoveOutcome, done []bool) {
+	failGroup := func(err error) {
+		for _, i := range indexes {
+			outcomes[i].Err = err
+		}
+	}
+	folder, err := e.Store.MailFolders().GetForSync(ctx, folderID)
+	if err != nil {
+		failGroup(err)
+		return
+	}
+	st, err := c.Select(ctx, folder.Name, false)
+	if err != nil {
+		failGroup(err)
+		return
+	}
+	if st.UIDValidity != validity {
+		failGroup(fmt.Errorf("folder %q changed on the server (UIDVALIDITY %d, expected %d); sync and retry",
+			folder.Name, st.UIDValidity, validity))
+		return
+	}
+	uids, err := c.SearchUIDs(ctx)
+	if err != nil {
+		failGroup(err)
+		return
+	}
+
+	// Only messages still on the server can move; the rest are gone.
+	var present []int
+	var moveUIDs []uint32
+	for _, i := range indexes {
+		if !slices.Contains(uids, msgs[i].UID) {
+			outcomes[i].Err = ErrMessageGone
+			continue
+		}
+		present = append(present, i)
+		moveUIDs = append(moveUIDs, msgs[i].UID)
+	}
+	if len(present) == 0 {
+		return
+	}
+	moved, err := c.Move(ctx, moveUIDs, dest.Name)
+	if err != nil {
+		for _, i := range present {
+			outcomes[i].Err = err
+		}
+		return
+	}
+
+	// Servers with UIDPLUS report where each message landed; the others
+	// are found in the destination by Message-ID.
+	var needLookup []int
+	for _, i := range present {
+		newUID, known := moved.NewUIDs[msgs[i].UID]
+		if !known || moved.UIDValidity == 0 {
+			needLookup = append(needLookup, i)
+			continue
+		}
+		if err := e.Store.MailMessages().Relocate(ctx, msgs[i].ID, dest.ID, moved.UIDValidity, newUID); err != nil {
+			outcomes[i].Err = err
+			continue
+		}
+		done[i] = true
+	}
+	if len(needLookup) == 0 {
+		return
+	}
+	dst, err := c.Select(ctx, dest.Name, false)
+	if err != nil {
+		for _, i := range needLookup {
+			outcomes[i].Err = err
+		}
+		return
+	}
+	for _, i := range needLookup {
+		m := msgs[i]
+		found, err := c.SearchHeader(ctx, "Message-ID", m.MessageID)
+		if err != nil {
+			outcomes[i].Err = err
+			continue
+		}
+		if len(found) == 0 {
+			outcomes[i].Err = errors.New("message was moved on the mail server but could not be found in the destination; it appears there after the next sync")
+			continue
+		}
+		if err := e.Store.MailMessages().Relocate(ctx, m.ID, dest.ID, dst.UIDValidity, maxUID(found)); err != nil {
+			outcomes[i].Err = err
+			continue
+		}
+		done[i] = true
+	}
+}
+
 // MoveMessage moves one message to another folder of its account on the mail
 // server, then moves the stored row to match, so the message keeps its ID.
 //

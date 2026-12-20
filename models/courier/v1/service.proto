@@ -160,6 +160,16 @@ service MailService {
       description: "Move a message to another folder. The move is made on the mail server, so every mail app shows it. Use list_mail_folders for folder IDs. The message keeps its ID."
     };
   }
+  // Moves several messages to one folder in a single call: the batch form of
+  // MoveMailMessage for agents filing a list of messages at once.
+  rpc MoveMailMessages(MoveMailMessagesRequest) returns (MoveMailMessagesResponse) {
+    option (google.api.http) = { post: "/v1/mail/messages:move" body: "*" };
+    option (mcp.tools.v1.method) = {
+      scope: "write"
+      required: ["ids", "destinationFolderId"]
+      description: "Move several messages to another folder in one call (at most 100 IDs). Every message and the destination folder must belong to the same mail account; messages may come from different folders. Moves are made on the mail server, so every mail app shows them, and each message keeps its ID. Returns the moved messages and a failures list for any that could not be moved, so a batch can partly succeed."
+    };
+  }
   rpc SearchMailMessages(SearchMailMessagesRequest) returns (SearchMailMessagesResponse) {
     option (google.api.http) = { get: "/v1/mail/messages:search" };
     option (mcp.tools.v1.method) = {

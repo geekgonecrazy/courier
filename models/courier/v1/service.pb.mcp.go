@@ -72,6 +72,7 @@ func RegisterMailServiceMCPTools(server *mcp.Server, svc MailServiceServer, opts
 	markMailMessageReadTool(server, svc, opts, schemas)
 	markMailMessageUnreadTool(server, svc, opts, schemas)
 	moveMailMessageTool(server, svc, opts, schemas)
+	moveMailMessagesTool(server, svc, opts, schemas)
 	searchMailMessagesTool(server, svc, opts, schemas)
 	sendMailTool(server, svc, opts, schemas)
 
@@ -599,6 +600,58 @@ func moveMailMessageTool(server *mcp.Server, svc MailServiceServer, opts *MCPToo
 		InputSchema: moveMailMessageSchema,
 	}, handler)
 	schemas["move_mail_message"] = moveMailMessageSchema
+}
+
+// moveMailMessagesSchema is the input schema for the move_mail_messages tool, generated from the
+// courier.v1.MoveMailMessagesRequest message.
+var moveMailMessagesSchema = map[string]any{
+	"additionalProperties": false,
+	"properties": map[string]any{
+		"destinationFolderId": map[string]any{"type": "integer"},
+		"ids": map[string]any{
+			"items": map[string]any{"type": "integer"},
+			"type":  "array",
+		},
+	},
+	"required": []string{"destinationFolderId", "ids"},
+	"type":     "object",
+}
+
+// moveMailMessagesTool registers the move_mail_messages tool backed by MailService.MoveMailMessages.
+func moveMailMessagesTool(server *mcp.Server, svc MailServiceServer, opts *MCPToolsOptions, schemas map[string]any) {
+	handler := func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if opts != nil && opts.Scoper != nil {
+			if err := opts.Scoper(ctx, "write"); err != nil {
+				return errorResult(err.Error()), nil
+			}
+		}
+		var req MoveMailMessagesRequest
+		if len(call.Params.Arguments) > 0 {
+			// Strict protojson: unknown fields error, so schema-excluded or
+			// misspelled arguments come back to the model as tool errors.
+			if err := (protojson.UnmarshalOptions{}).Unmarshal(call.Params.Arguments, &req); err != nil {
+				return errorResult(fmt.Sprintf("invalid arguments: %v", err)), nil
+			}
+		}
+		resp, err := svc.MoveMailMessages(ctx, &req)
+		if err != nil {
+			return errorResult(err.Error()), nil
+		}
+		b, err := (protojson.MarshalOptions{EmitUnpopulated: false}).Marshal(resp)
+		if err != nil {
+			return errorResult(fmt.Sprintf("encode response: %v", err)), nil
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil
+	}
+	if opts != nil && opts.Interceptor != nil {
+		handler = opts.Interceptor("move_mail_messages", handler)
+	}
+	server.AddTool(&mcp.Tool{
+		Name:        "move_mail_messages",
+		Description: "Move several messages to another folder in one call (at most 100 IDs). Every message and the destination folder must belong to the same mail account; messages may come from different folders. Moves are made on the mail server, so every mail app shows them, and each message keeps its ID. Returns the moved messages and a failures list for any that could not be moved, so a batch can partly succeed.",
+		InputSchema: moveMailMessagesSchema,
+	}, handler)
+	schemas["move_mail_messages"] = moveMailMessagesSchema
 }
 
 // searchMailMessagesSchema is the input schema for the search_mail_messages tool, generated from the

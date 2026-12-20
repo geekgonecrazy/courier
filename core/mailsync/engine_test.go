@@ -621,6 +621,202 @@ func TestMoveMessageUsesReportedUIDs(t *testing.T) {
 	}
 }
 
+// TestMoveMessagesBatch files several messages from different folders of an
+// account into one folder in a single pass; each keeps its ID, the source
+// folders are left with what did not move, and a message that cannot move
+// does not stop the rest.
+func TestMoveMessagesBatch(t *testing.T) {
+	h := newHarness(t, smallConfig())
+	ctx := context.Background()
+	inbox := h.ts.Mailbox("INBOX")
+	archive := h.ts.Mailbox("Archive")
+	work := h.ts.Mailbox("Work")
+	for i := 1; i <= 3; i++ {
+		h.ts.Add(inbox, simpleMsg(i, "to file"))
+	}
+	for i := 10; i <= 11; i++ {
+		h.ts.Add(archive, simpleMsg(i, "archived"))
+	}
+	h.sync(t)
+	acct := h.account(t)
+	inboxFolder := h.folderByName(t, "INBOX")
+	archiveFolder := h.folderByName(t, "Archive")
+	workFolder := h.folderByName(t, "Work")
+
+	inboxMsgs := h.list(t, inboxFolder.ID) // newest first
+	archiveMsgs := h.list(t, archiveFolder.ID)
+	if len(inboxMsgs) != 3 || len(archiveMsgs) != 2 {
+		t.Fatalf("seeded inbox %d / archive %d, want 3 and 2", len(inboxMsgs), len(archiveMsgs))
+	}
+	// Mixed source folders, in an order that is not folder order.
+	want := []*store.MailMessage{inboxMsgs[0], archiveMsgs[0], inboxMsgs[2]}
+	outcomes := h.eng.MoveMessages(ctx, acct, want, workFolder)
+	if len(outcomes) != len(want) {
+		t.Fatalf("outcomes = %d, want %d", len(outcomes), len(want))
+	}
+	for i, o := range outcomes {
+		if o.Err != nil || o.MessageID != want[i].ID {
+			t.Fatalf("outcome %d = %+v, want message %d moved", i, o, want[i].ID)
+		}
+	}
+	if n := len(work.Messages); n != 3 {
+		t.Fatalf("work on the server holds %d messages, want 3", n)
+	}
+	if n := len(inbox.Messages); n != 1 {
+		t.Fatalf("inbox on the server holds %d messages, want 1", n)
+	}
+	if n := len(archive.Messages); n != 1 {
+		t.Fatalf("archive on the server holds %d messages, want 1", n)
+	}
+	filed := h.list(t, workFolder.ID)
+	if len(filed) != 3 || len(h.list(t, inboxFolder.ID)) != 1 || len(h.list(t, archiveFolder.ID)) != 1 {
+		t.Fatalf("stored rows: work %d, inbox %d, archive %d; want 3, 1, 1",
+			len(filed), len(h.list(t, inboxFolder.ID)), len(h.list(t, archiveFolder.ID)))
+	}
+	filedIDs := map[int64]bool{}
+	for _, m := range filed {
+		filedIDs[m.ID] = true
+	}
+	for _, m := range want {
+		if !filedIDs[m.ID] {
+			t.Fatalf("message %d is not in the destination with its ID kept", m.ID)
+		}
+	}
+
+	// The next sync leaves the move alone: no duplicates in either place.
+	h.sync(t)
+	if len(h.list(t, workFolder.ID)) != 3 || len(h.list(t, inboxFolder.ID)) != 1 || len(h.list(t, archiveFolder.ID)) != 1 {
+		t.Fatalf("after sync: work %d, inbox %d, archive %d; want 3, 1, 1",
+			len(h.list(t, workFolder.ID)), len(h.list(t, inboxFolder.ID)), len(h.list(t, archiveFolder.ID)))
+	}
+	if len(work.Messages) != 3 {
+		t.Fatalf("after sync work on the server holds %d messages, want 3", len(work.Messages))
+	}
+
+	// Already in the destination: the refused message does not stop the
+	// other one, which moves.
+	alreadyMoved := h.list(t, workFolder.ID)[0]
+	remainingInbox := inboxMsgs[1]
+	outcomes = h.eng.MoveMessages(ctx, acct, []*store.MailMessage{alreadyMoved, remainingInbox}, workFolder)
+	if len(outcomes) != 2 || !errors.Is(outcomes[0].Err, ErrSameFolder) || outcomes[1].Err != nil {
+		t.Fatalf("partial outcomes = [%v, %v], want ErrSameFolder then a move", outcomes[0].Err, outcomes[1].Err)
+	}
+	if _, err := h.st.MailMessages().GetForSync(ctx, remainingInbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	movedRow, _ := h.st.MailMessages().GetForSync(ctx, remainingInbox.ID)
+	if movedRow.FolderID != workFolder.ID || !movedRow.Present {
+		t.Fatalf("second message row = folder %d present %v, want folder %d", movedRow.FolderID, movedRow.Present, workFolder.ID)
+	}
+
+	// A folder whose UIDVALIDITY changed on the server fails its messages
+	// without touching the server's contents.
+	remainingArchive := archiveMsgs[1]
+	h.ts.SetValidity(2)
+	outcomes = h.eng.MoveMessages(ctx, acct, []*store.MailMessage{remainingArchive}, workFolder)
+	h.ts.SetValidity(1)
+	if len(outcomes) != 1 || outcomes[0].Err == nil || !strings.Contains(outcomes[0].Err.Error(), "changed on the server") {
+		t.Fatalf("changed folder outcome = %v, want a UIDVALIDITY error", outcomes[0].Err)
+	}
+	if n := len(archive.Messages); n != 1 {
+		t.Fatalf("archive after the refused move holds %d messages, want 1", n)
+	}
+
+	// A message deleted on the server since the last sync is reported gone.
+	h.ts.SetFlags(archive, []uint32{remainingArchive.UID}, v1imap.AddFlags, v1imap.DeletedFlag)
+	h.ts.Expunge(archive)
+	outcomes = h.eng.MoveMessages(ctx, acct, []*store.MailMessage{remainingArchive}, workFolder)
+	if len(outcomes) != 1 || !errors.Is(outcomes[0].Err, ErrMessageGone) {
+		t.Fatalf("deleted message outcome = %v, want ErrMessageGone", outcomes[0].Err)
+	}
+
+	// No messages: no outcomes.
+	if outcomes := h.eng.MoveMessages(ctx, acct, nil, workFolder); len(outcomes) != 0 {
+		t.Fatalf("empty batch = %d outcomes", len(outcomes))
+	}
+}
+
+// batchReportingConn stands in for a server with UIDPLUS that reports the
+// destination UID of every moved message.
+type batchReportingConn struct{ *fakeConn }
+
+func (c *batchReportingConn) Select(ctx context.Context, mailbox string, condstore bool) (*MailboxStatus, error) {
+	if mailbox == "Archive" {
+		return &MailboxStatus{Name: mailbox, UIDValidity: 11, UIDNext: 10}, nil
+	}
+	return &MailboxStatus{Name: mailbox, UIDValidity: c.validity, UIDNext: c.nextUID, NumMessages: uint32(len(c.msgs))}, nil
+}
+
+func (c *batchReportingConn) Move(ctx context.Context, uids []uint32, destMailbox string) (*MoveResult, error) {
+	return &MoveResult{UIDValidity: 11, NewUIDs: map[uint32]uint32{41: 7, 42: 8}}, nil
+}
+
+func (c *batchReportingConn) SearchHeader(ctx context.Context, name, value string) ([]uint32, error) {
+	return nil, errors.New("the server already reported where the messages landed")
+}
+
+// TestMoveMessagesUsesReportedUIDs checks the batch path on servers that
+// report where each moved message landed: every new UID is stored as given.
+func TestMoveMessagesUsesReportedUIDs(t *testing.T) {
+	h := newHarness(t, smallConfig())
+	ctx := context.Background()
+	folders, err := h.st.MailFolders().SyncList(ctx, h.acct, []store.FolderSpec{
+		{Name: "INBOX", Delimiter: "/", Kind: 1}, {Name: "Archive", Delimiter: "/", Kind: 5},
+	})
+	if err != nil || len(folders) != 2 {
+		t.Fatalf("folders = %v (%v)", folders, err)
+	}
+	var targets []*store.MailMessage
+	for _, uid := range []uint32{41, 42} {
+		m := &store.MailMessage{
+			AccountID: h.acct, FolderID: folders[0].ID, UIDValidity: 7, UID: uid,
+			MessageID: "<msg-" + itoa(int(uid)) + "@example.com>", Subject: "Reported " + itoa(int(uid)),
+			Preview: "p", BodyText: "b", From: &store.MailAddress{Name: "Alice", Email: "alice@example.com"},
+			Participants: "Alice <alice@example.com>", InternalAt: time.Unix(int64(uid), 0).UTC(), Present: true,
+		}
+		if err := h.st.MailMessages().Upsert(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		stored, _, err := h.st.MailMessages().List(ctx, h.user, store.MessageListFilter{FolderID: folders[0].ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range stored {
+			if s.UID == uid {
+				targets = append(targets, s)
+			}
+		}
+	}
+	if len(targets) != 2 {
+		t.Fatalf("stored targets = %d, want 2", len(targets))
+	}
+
+	conn := &batchReportingConn{fakeConn: newFakeConn()}
+	conn.nextUID = 41 // the stored messages being moved are UIDs 41 and 42
+	conn.add(simpleMsg(41, "x"))
+	conn.add(simpleMsg(42, "y"))
+	dial := func(context.Context) (Conn, error) { return conn, nil }
+	outcomes := h.eng.moveMessages(ctx, h.account(t), targets, folders[1], dial)
+	for i, o := range outcomes {
+		if o.Err != nil {
+			t.Fatalf("outcome %d: %v", i, o.Err)
+		}
+	}
+	for i, uid := range []uint32{7, 8} {
+		moved, err := h.st.MailMessages().GetForSync(ctx, targets[i].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if moved.FolderID != folders[1].ID || moved.UID != uid || moved.UIDValidity != 11 || !moved.Present {
+			t.Fatalf("message %d row after move = folder %d uid %d validity %d present %v; want folder %d uid %d validity 11",
+				i, moved.FolderID, moved.UID, moved.UIDValidity, moved.Present, folders[1].ID, uid)
+		}
+	}
+	if rows, _, err := h.st.MailMessages().List(ctx, h.user, store.MessageListFilter{FolderID: folders[0].ID}); err != nil || len(rows) != 0 {
+		t.Fatalf("the source folder still lists %d messages (%v)", len(rows), err)
+	}
+}
+
 // TestCreateFolderCreatesItOnServerAndStoresIt creates a folder, nests one
 // under it, and checks the refusals that never reach the server.
 func TestCreateFolderCreatesItOnServerAndStoresIt(t *testing.T) {

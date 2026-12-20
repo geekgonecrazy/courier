@@ -38,7 +38,7 @@ const file_courier_v1_service_proto_rawDesc = "" +
 	"\x12RevokeConnectedApp\x12%.courier.v1.RevokeConnectedAppRequest\x1a&.courier.v1.RevokeConnectedAppResponse\"5\x82\xd3\xe4\x93\x02/:\x01*\"*/v1/auth/connected-apps/{client_id}:revoke\x12]\n" +
 	"\bUpdateMe\x12\x1b.courier.v1.UpdateMeRequest\x1a\x1c.courier.v1.UpdateMeResponse\"\x16\x82\xd3\xe4\x93\x02\x10:\x01*\x1a\v/v1/auth/me\x12|\n" +
 	"\x0eChangePassword\x12!.courier.v1.ChangePasswordRequest\x1a\".courier.v1.ChangePasswordResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/auth/password:change\x12\x89\x01\n" +
-	"\x11RevokeAllSessions\x12$.courier.v1.RevokeAllSessionsRequest\x1a%.courier.v1.RevokeAllSessionsResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/auth/sessions:revoke-all\x1a\x06\xca\xf3\x18\x02\b\x012\x9b#\n" +
+	"\x11RevokeAllSessions\x12$.courier.v1.RevokeAllSessionsRequest\x1a%.courier.v1.RevokeAllSessionsResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/auth/sessions:revoke-all\x1a\x06\xca\xf3\x18\x02\b\x012\xd6'\n" +
 	"\vMailService\x12\xe4\x01\n" +
 	"\x10ListMailAccounts\x12#.courier.v1.ListMailAccountsRequest\x1a$.courier.v1.ListMailAccountsResponse\"\x84\x01\xca\xf3\x18g\x1a_Mail accounts the server syncs from, with their last sync status. Passwords are never included.\"\x04read\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/mail/accounts\x12\xb2\x01\n" +
 	"\x0eGetMailAccount\x12!.courier.v1.GetMailAccountRequest\x1a\".courier.v1.GetMailAccountResponse\"Y\xca\xf3\x187\x1a+One mail account with its last sync status.\"\x04read*\x02id\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/mail/accounts/{id}\x12\x84\x01\n" +
@@ -54,7 +54,8 @@ const file_courier_v1_service_proto_rawDesc = "" +
 	"\x13MarkMailMessageRead\x12&.courier.v1.MarkMailMessageReadRequest\x1a'.courier.v1.MarkMailMessageReadResponse\"\xaa\x01\xca\xf3\x18{\x1anMark a message as read. Sets the \\Seen flag on the IMAP server too, so other mail clients show the same state.\"\x05write*\x02id\x82\xd3\xe4\x93\x02%:\x01*\" /v1/mail/messages/{id}:mark-read\x12\xa1\x02\n" +
 	"\x15MarkMailMessageUnread\x12(.courier.v1.MarkMailMessageUnreadRequest\x1a).courier.v1.MarkMailMessageUnreadResponse\"\xb2\x01\xca\xf3\x18\x80\x01\x1asMark a message as unread. Removes the \\Seen flag on the IMAP server too, so other mail clients show the same state.\"\x05write*\x02id\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/mail/messages/{id}:mark-unread\x12\x86\x01\n" +
 	"\x11DeleteMailMessage\x12$.courier.v1.DeleteMailMessageRequest\x1a%.courier.v1.DeleteMailMessageResponse\"$\xca\xf3\x18\x02\b\x01\x82\xd3\xe4\x93\x02\x18*\x16/v1/mail/messages/{id}\x12\xcd\x02\n" +
-	"\x0fMoveMailMessage\x12\".courier.v1.MoveMailMessageRequest\x1a#.courier.v1.MoveMailMessageResponse\"\xf0\x01\xca\xf3\x18\xc5\x01\x1a\xa2\x01Move a message to another folder. The move is made on the mail server, so every mail app shows it. Use list_mail_folders for folder IDs. The message keeps its ID.\"\x05write*\x02id*\x13destinationFolderId\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/mail/messages/{id}:move\x12\xbd\x03\n" +
+	"\x0fMoveMailMessage\x12\".courier.v1.MoveMailMessageRequest\x1a#.courier.v1.MoveMailMessageResponse\"\xf0\x01\xca\xf3\x18\xc5\x01\x1a\xa2\x01Move a message to another folder. The move is made on the mail server, so every mail app shows it. Use list_mail_folders for folder IDs. The message keeps its ID.\"\x05write*\x02id*\x13destinationFolderId\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/mail/messages/{id}:move\x12\xb8\x04\n" +
+	"\x10MoveMailMessages\x12#.courier.v1.MoveMailMessagesRequest\x1a$.courier.v1.MoveMailMessagesResponse\"\xd8\x03\xca\xf3\x18\xb2\x03\x1a\x8e\x03Move several messages to another folder in one call (at most 100 IDs). Every message and the destination folder must belong to the same mail account; messages may come from different folders. Moves are made on the mail server, so every mail app shows them, and each message keeps its ID. Returns the moved messages and a failures list for any that could not be moved, so a batch can partly succeed.\"\x05write*\x03ids*\x13destinationFolderId\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/mail/messages:move\x12\xbd\x03\n" +
 	"\x12SearchMailMessages\x12%.courier.v1.SearchMailMessagesRequest\x1a&.courier.v1.SearchMailMessagesResponse\"\xd7\x02\xca\xf3\x18\xb2\x02\x1a\xa9\x02Search current mail. query is full-text over subjects, participants and plain-text bodies (terms match by prefix); from and to filter sender and recipient (address or name, case-insensitive) and may be used without query. Combine with account_id to narrow to one account; results are newest first.\"\x04read\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/mail/messages:search\x12\xf0\x01\n" +
 	"\bSendMail\x12\x1b.courier.v1.SendMailRequest\x1a\x1c.courier.v1.SendMailResponse\"\xa8\x01\xca\xf3\x18\x8b\x01\x1auSend an email. Sending is not implemented yet: this tool always fails with a clear error until the server enables it.\"\x05write*\x02to*\asubject\x82\xd3\xe4\x93\x02\x12:\x01*\"\r/v1/mail/send2\xdf\x0f\n" +
 	"\x0fCalendarService\x12\x80\x02\n" +
@@ -98,53 +99,55 @@ var file_courier_v1_service_proto_goTypes = []any{
 	(*MarkMailMessageUnreadRequest)(nil),  // 22: courier.v1.MarkMailMessageUnreadRequest
 	(*DeleteMailMessageRequest)(nil),      // 23: courier.v1.DeleteMailMessageRequest
 	(*MoveMailMessageRequest)(nil),        // 24: courier.v1.MoveMailMessageRequest
-	(*SearchMailMessagesRequest)(nil),     // 25: courier.v1.SearchMailMessagesRequest
-	(*SendMailRequest)(nil),               // 26: courier.v1.SendMailRequest
-	(*ListCalendarAccountsRequest)(nil),   // 27: courier.v1.ListCalendarAccountsRequest
-	(*GetCalendarAccountRequest)(nil),     // 28: courier.v1.GetCalendarAccountRequest
-	(*CreateCalendarAccountRequest)(nil),  // 29: courier.v1.CreateCalendarAccountRequest
-	(*UpdateCalendarAccountRequest)(nil),  // 30: courier.v1.UpdateCalendarAccountRequest
-	(*DeleteCalendarAccountRequest)(nil),  // 31: courier.v1.DeleteCalendarAccountRequest
-	(*TriggerCalendarSyncRequest)(nil),    // 32: courier.v1.TriggerCalendarSyncRequest
-	(*ListCalendarsRequest)(nil),          // 33: courier.v1.ListCalendarsRequest
-	(*ListCalendarEventsRequest)(nil),     // 34: courier.v1.ListCalendarEventsRequest
-	(*GetCalendarEventRequest)(nil),       // 35: courier.v1.GetCalendarEventRequest
-	(*RegisterResponse)(nil),              // 36: courier.v1.RegisterResponse
-	(*LoginResponse)(nil),                 // 37: courier.v1.LoginResponse
-	(*RefreshResponse)(nil),               // 38: courier.v1.RefreshResponse
-	(*LogoutResponse)(nil),                // 39: courier.v1.LogoutResponse
-	(*MeResponse)(nil),                    // 40: courier.v1.MeResponse
-	(*ListConnectedAppsResponse)(nil),     // 41: courier.v1.ListConnectedAppsResponse
-	(*RevokeConnectedAppResponse)(nil),    // 42: courier.v1.RevokeConnectedAppResponse
-	(*UpdateMeResponse)(nil),              // 43: courier.v1.UpdateMeResponse
-	(*ChangePasswordResponse)(nil),        // 44: courier.v1.ChangePasswordResponse
-	(*RevokeAllSessionsResponse)(nil),     // 45: courier.v1.RevokeAllSessionsResponse
-	(*ListMailAccountsResponse)(nil),      // 46: courier.v1.ListMailAccountsResponse
-	(*GetMailAccountResponse)(nil),        // 47: courier.v1.GetMailAccountResponse
-	(*CreateMailAccountResponse)(nil),     // 48: courier.v1.CreateMailAccountResponse
-	(*UpdateMailAccountResponse)(nil),     // 49: courier.v1.UpdateMailAccountResponse
-	(*DeleteMailAccountResponse)(nil),     // 50: courier.v1.DeleteMailAccountResponse
-	(*TestMailAccountResponse)(nil),       // 51: courier.v1.TestMailAccountResponse
-	(*TriggerMailSyncResponse)(nil),       // 52: courier.v1.TriggerMailSyncResponse
-	(*CreateMailFolderResponse)(nil),      // 53: courier.v1.CreateMailFolderResponse
-	(*ListMailFoldersResponse)(nil),       // 54: courier.v1.ListMailFoldersResponse
-	(*ListMailMessagesResponse)(nil),      // 55: courier.v1.ListMailMessagesResponse
-	(*GetMailMessageResponse)(nil),        // 56: courier.v1.GetMailMessageResponse
-	(*MarkMailMessageReadResponse)(nil),   // 57: courier.v1.MarkMailMessageReadResponse
-	(*MarkMailMessageUnreadResponse)(nil), // 58: courier.v1.MarkMailMessageUnreadResponse
-	(*DeleteMailMessageResponse)(nil),     // 59: courier.v1.DeleteMailMessageResponse
-	(*MoveMailMessageResponse)(nil),       // 60: courier.v1.MoveMailMessageResponse
-	(*SearchMailMessagesResponse)(nil),    // 61: courier.v1.SearchMailMessagesResponse
-	(*SendMailResponse)(nil),              // 62: courier.v1.SendMailResponse
-	(*ListCalendarAccountsResponse)(nil),  // 63: courier.v1.ListCalendarAccountsResponse
-	(*GetCalendarAccountResponse)(nil),    // 64: courier.v1.GetCalendarAccountResponse
-	(*CreateCalendarAccountResponse)(nil), // 65: courier.v1.CreateCalendarAccountResponse
-	(*UpdateCalendarAccountResponse)(nil), // 66: courier.v1.UpdateCalendarAccountResponse
-	(*DeleteCalendarAccountResponse)(nil), // 67: courier.v1.DeleteCalendarAccountResponse
-	(*TriggerCalendarSyncResponse)(nil),   // 68: courier.v1.TriggerCalendarSyncResponse
-	(*ListCalendarsResponse)(nil),         // 69: courier.v1.ListCalendarsResponse
-	(*ListCalendarEventsResponse)(nil),    // 70: courier.v1.ListCalendarEventsResponse
-	(*GetCalendarEventResponse)(nil),      // 71: courier.v1.GetCalendarEventResponse
+	(*MoveMailMessagesRequest)(nil),       // 25: courier.v1.MoveMailMessagesRequest
+	(*SearchMailMessagesRequest)(nil),     // 26: courier.v1.SearchMailMessagesRequest
+	(*SendMailRequest)(nil),               // 27: courier.v1.SendMailRequest
+	(*ListCalendarAccountsRequest)(nil),   // 28: courier.v1.ListCalendarAccountsRequest
+	(*GetCalendarAccountRequest)(nil),     // 29: courier.v1.GetCalendarAccountRequest
+	(*CreateCalendarAccountRequest)(nil),  // 30: courier.v1.CreateCalendarAccountRequest
+	(*UpdateCalendarAccountRequest)(nil),  // 31: courier.v1.UpdateCalendarAccountRequest
+	(*DeleteCalendarAccountRequest)(nil),  // 32: courier.v1.DeleteCalendarAccountRequest
+	(*TriggerCalendarSyncRequest)(nil),    // 33: courier.v1.TriggerCalendarSyncRequest
+	(*ListCalendarsRequest)(nil),          // 34: courier.v1.ListCalendarsRequest
+	(*ListCalendarEventsRequest)(nil),     // 35: courier.v1.ListCalendarEventsRequest
+	(*GetCalendarEventRequest)(nil),       // 36: courier.v1.GetCalendarEventRequest
+	(*RegisterResponse)(nil),              // 37: courier.v1.RegisterResponse
+	(*LoginResponse)(nil),                 // 38: courier.v1.LoginResponse
+	(*RefreshResponse)(nil),               // 39: courier.v1.RefreshResponse
+	(*LogoutResponse)(nil),                // 40: courier.v1.LogoutResponse
+	(*MeResponse)(nil),                    // 41: courier.v1.MeResponse
+	(*ListConnectedAppsResponse)(nil),     // 42: courier.v1.ListConnectedAppsResponse
+	(*RevokeConnectedAppResponse)(nil),    // 43: courier.v1.RevokeConnectedAppResponse
+	(*UpdateMeResponse)(nil),              // 44: courier.v1.UpdateMeResponse
+	(*ChangePasswordResponse)(nil),        // 45: courier.v1.ChangePasswordResponse
+	(*RevokeAllSessionsResponse)(nil),     // 46: courier.v1.RevokeAllSessionsResponse
+	(*ListMailAccountsResponse)(nil),      // 47: courier.v1.ListMailAccountsResponse
+	(*GetMailAccountResponse)(nil),        // 48: courier.v1.GetMailAccountResponse
+	(*CreateMailAccountResponse)(nil),     // 49: courier.v1.CreateMailAccountResponse
+	(*UpdateMailAccountResponse)(nil),     // 50: courier.v1.UpdateMailAccountResponse
+	(*DeleteMailAccountResponse)(nil),     // 51: courier.v1.DeleteMailAccountResponse
+	(*TestMailAccountResponse)(nil),       // 52: courier.v1.TestMailAccountResponse
+	(*TriggerMailSyncResponse)(nil),       // 53: courier.v1.TriggerMailSyncResponse
+	(*CreateMailFolderResponse)(nil),      // 54: courier.v1.CreateMailFolderResponse
+	(*ListMailFoldersResponse)(nil),       // 55: courier.v1.ListMailFoldersResponse
+	(*ListMailMessagesResponse)(nil),      // 56: courier.v1.ListMailMessagesResponse
+	(*GetMailMessageResponse)(nil),        // 57: courier.v1.GetMailMessageResponse
+	(*MarkMailMessageReadResponse)(nil),   // 58: courier.v1.MarkMailMessageReadResponse
+	(*MarkMailMessageUnreadResponse)(nil), // 59: courier.v1.MarkMailMessageUnreadResponse
+	(*DeleteMailMessageResponse)(nil),     // 60: courier.v1.DeleteMailMessageResponse
+	(*MoveMailMessageResponse)(nil),       // 61: courier.v1.MoveMailMessageResponse
+	(*MoveMailMessagesResponse)(nil),      // 62: courier.v1.MoveMailMessagesResponse
+	(*SearchMailMessagesResponse)(nil),    // 63: courier.v1.SearchMailMessagesResponse
+	(*SendMailResponse)(nil),              // 64: courier.v1.SendMailResponse
+	(*ListCalendarAccountsResponse)(nil),  // 65: courier.v1.ListCalendarAccountsResponse
+	(*GetCalendarAccountResponse)(nil),    // 66: courier.v1.GetCalendarAccountResponse
+	(*CreateCalendarAccountResponse)(nil), // 67: courier.v1.CreateCalendarAccountResponse
+	(*UpdateCalendarAccountResponse)(nil), // 68: courier.v1.UpdateCalendarAccountResponse
+	(*DeleteCalendarAccountResponse)(nil), // 69: courier.v1.DeleteCalendarAccountResponse
+	(*TriggerCalendarSyncResponse)(nil),   // 70: courier.v1.TriggerCalendarSyncResponse
+	(*ListCalendarsResponse)(nil),         // 71: courier.v1.ListCalendarsResponse
+	(*ListCalendarEventsResponse)(nil),    // 72: courier.v1.ListCalendarEventsResponse
+	(*GetCalendarEventResponse)(nil),      // 73: courier.v1.GetCalendarEventResponse
 }
 var file_courier_v1_service_proto_depIdxs = []int32{
 	0,  // 0: courier.v1.AuthService.Register:input_type -> courier.v1.RegisterRequest
@@ -172,55 +175,57 @@ var file_courier_v1_service_proto_depIdxs = []int32{
 	22, // 22: courier.v1.MailService.MarkMailMessageUnread:input_type -> courier.v1.MarkMailMessageUnreadRequest
 	23, // 23: courier.v1.MailService.DeleteMailMessage:input_type -> courier.v1.DeleteMailMessageRequest
 	24, // 24: courier.v1.MailService.MoveMailMessage:input_type -> courier.v1.MoveMailMessageRequest
-	25, // 25: courier.v1.MailService.SearchMailMessages:input_type -> courier.v1.SearchMailMessagesRequest
-	26, // 26: courier.v1.MailService.SendMail:input_type -> courier.v1.SendMailRequest
-	27, // 27: courier.v1.CalendarService.ListCalendarAccounts:input_type -> courier.v1.ListCalendarAccountsRequest
-	28, // 28: courier.v1.CalendarService.GetCalendarAccount:input_type -> courier.v1.GetCalendarAccountRequest
-	29, // 29: courier.v1.CalendarService.CreateCalendarAccount:input_type -> courier.v1.CreateCalendarAccountRequest
-	30, // 30: courier.v1.CalendarService.UpdateCalendarAccount:input_type -> courier.v1.UpdateCalendarAccountRequest
-	31, // 31: courier.v1.CalendarService.DeleteCalendarAccount:input_type -> courier.v1.DeleteCalendarAccountRequest
-	32, // 32: courier.v1.CalendarService.TriggerCalendarSync:input_type -> courier.v1.TriggerCalendarSyncRequest
-	33, // 33: courier.v1.CalendarService.ListCalendars:input_type -> courier.v1.ListCalendarsRequest
-	34, // 34: courier.v1.CalendarService.ListCalendarEvents:input_type -> courier.v1.ListCalendarEventsRequest
-	35, // 35: courier.v1.CalendarService.GetCalendarEvent:input_type -> courier.v1.GetCalendarEventRequest
-	36, // 36: courier.v1.AuthService.Register:output_type -> courier.v1.RegisterResponse
-	37, // 37: courier.v1.AuthService.Login:output_type -> courier.v1.LoginResponse
-	38, // 38: courier.v1.AuthService.Refresh:output_type -> courier.v1.RefreshResponse
-	39, // 39: courier.v1.AuthService.Logout:output_type -> courier.v1.LogoutResponse
-	40, // 40: courier.v1.AuthService.Me:output_type -> courier.v1.MeResponse
-	41, // 41: courier.v1.AuthService.ListConnectedApps:output_type -> courier.v1.ListConnectedAppsResponse
-	42, // 42: courier.v1.AuthService.RevokeConnectedApp:output_type -> courier.v1.RevokeConnectedAppResponse
-	43, // 43: courier.v1.AuthService.UpdateMe:output_type -> courier.v1.UpdateMeResponse
-	44, // 44: courier.v1.AuthService.ChangePassword:output_type -> courier.v1.ChangePasswordResponse
-	45, // 45: courier.v1.AuthService.RevokeAllSessions:output_type -> courier.v1.RevokeAllSessionsResponse
-	46, // 46: courier.v1.MailService.ListMailAccounts:output_type -> courier.v1.ListMailAccountsResponse
-	47, // 47: courier.v1.MailService.GetMailAccount:output_type -> courier.v1.GetMailAccountResponse
-	48, // 48: courier.v1.MailService.CreateMailAccount:output_type -> courier.v1.CreateMailAccountResponse
-	49, // 49: courier.v1.MailService.UpdateMailAccount:output_type -> courier.v1.UpdateMailAccountResponse
-	50, // 50: courier.v1.MailService.DeleteMailAccount:output_type -> courier.v1.DeleteMailAccountResponse
-	51, // 51: courier.v1.MailService.TestMailAccount:output_type -> courier.v1.TestMailAccountResponse
-	52, // 52: courier.v1.MailService.TriggerMailSync:output_type -> courier.v1.TriggerMailSyncResponse
-	53, // 53: courier.v1.MailService.CreateMailFolder:output_type -> courier.v1.CreateMailFolderResponse
-	54, // 54: courier.v1.MailService.ListMailFolders:output_type -> courier.v1.ListMailFoldersResponse
-	55, // 55: courier.v1.MailService.ListMailMessages:output_type -> courier.v1.ListMailMessagesResponse
-	56, // 56: courier.v1.MailService.GetMailMessage:output_type -> courier.v1.GetMailMessageResponse
-	57, // 57: courier.v1.MailService.MarkMailMessageRead:output_type -> courier.v1.MarkMailMessageReadResponse
-	58, // 58: courier.v1.MailService.MarkMailMessageUnread:output_type -> courier.v1.MarkMailMessageUnreadResponse
-	59, // 59: courier.v1.MailService.DeleteMailMessage:output_type -> courier.v1.DeleteMailMessageResponse
-	60, // 60: courier.v1.MailService.MoveMailMessage:output_type -> courier.v1.MoveMailMessageResponse
-	61, // 61: courier.v1.MailService.SearchMailMessages:output_type -> courier.v1.SearchMailMessagesResponse
-	62, // 62: courier.v1.MailService.SendMail:output_type -> courier.v1.SendMailResponse
-	63, // 63: courier.v1.CalendarService.ListCalendarAccounts:output_type -> courier.v1.ListCalendarAccountsResponse
-	64, // 64: courier.v1.CalendarService.GetCalendarAccount:output_type -> courier.v1.GetCalendarAccountResponse
-	65, // 65: courier.v1.CalendarService.CreateCalendarAccount:output_type -> courier.v1.CreateCalendarAccountResponse
-	66, // 66: courier.v1.CalendarService.UpdateCalendarAccount:output_type -> courier.v1.UpdateCalendarAccountResponse
-	67, // 67: courier.v1.CalendarService.DeleteCalendarAccount:output_type -> courier.v1.DeleteCalendarAccountResponse
-	68, // 68: courier.v1.CalendarService.TriggerCalendarSync:output_type -> courier.v1.TriggerCalendarSyncResponse
-	69, // 69: courier.v1.CalendarService.ListCalendars:output_type -> courier.v1.ListCalendarsResponse
-	70, // 70: courier.v1.CalendarService.ListCalendarEvents:output_type -> courier.v1.ListCalendarEventsResponse
-	71, // 71: courier.v1.CalendarService.GetCalendarEvent:output_type -> courier.v1.GetCalendarEventResponse
-	36, // [36:72] is the sub-list for method output_type
-	0,  // [0:36] is the sub-list for method input_type
+	25, // 25: courier.v1.MailService.MoveMailMessages:input_type -> courier.v1.MoveMailMessagesRequest
+	26, // 26: courier.v1.MailService.SearchMailMessages:input_type -> courier.v1.SearchMailMessagesRequest
+	27, // 27: courier.v1.MailService.SendMail:input_type -> courier.v1.SendMailRequest
+	28, // 28: courier.v1.CalendarService.ListCalendarAccounts:input_type -> courier.v1.ListCalendarAccountsRequest
+	29, // 29: courier.v1.CalendarService.GetCalendarAccount:input_type -> courier.v1.GetCalendarAccountRequest
+	30, // 30: courier.v1.CalendarService.CreateCalendarAccount:input_type -> courier.v1.CreateCalendarAccountRequest
+	31, // 31: courier.v1.CalendarService.UpdateCalendarAccount:input_type -> courier.v1.UpdateCalendarAccountRequest
+	32, // 32: courier.v1.CalendarService.DeleteCalendarAccount:input_type -> courier.v1.DeleteCalendarAccountRequest
+	33, // 33: courier.v1.CalendarService.TriggerCalendarSync:input_type -> courier.v1.TriggerCalendarSyncRequest
+	34, // 34: courier.v1.CalendarService.ListCalendars:input_type -> courier.v1.ListCalendarsRequest
+	35, // 35: courier.v1.CalendarService.ListCalendarEvents:input_type -> courier.v1.ListCalendarEventsRequest
+	36, // 36: courier.v1.CalendarService.GetCalendarEvent:input_type -> courier.v1.GetCalendarEventRequest
+	37, // 37: courier.v1.AuthService.Register:output_type -> courier.v1.RegisterResponse
+	38, // 38: courier.v1.AuthService.Login:output_type -> courier.v1.LoginResponse
+	39, // 39: courier.v1.AuthService.Refresh:output_type -> courier.v1.RefreshResponse
+	40, // 40: courier.v1.AuthService.Logout:output_type -> courier.v1.LogoutResponse
+	41, // 41: courier.v1.AuthService.Me:output_type -> courier.v1.MeResponse
+	42, // 42: courier.v1.AuthService.ListConnectedApps:output_type -> courier.v1.ListConnectedAppsResponse
+	43, // 43: courier.v1.AuthService.RevokeConnectedApp:output_type -> courier.v1.RevokeConnectedAppResponse
+	44, // 44: courier.v1.AuthService.UpdateMe:output_type -> courier.v1.UpdateMeResponse
+	45, // 45: courier.v1.AuthService.ChangePassword:output_type -> courier.v1.ChangePasswordResponse
+	46, // 46: courier.v1.AuthService.RevokeAllSessions:output_type -> courier.v1.RevokeAllSessionsResponse
+	47, // 47: courier.v1.MailService.ListMailAccounts:output_type -> courier.v1.ListMailAccountsResponse
+	48, // 48: courier.v1.MailService.GetMailAccount:output_type -> courier.v1.GetMailAccountResponse
+	49, // 49: courier.v1.MailService.CreateMailAccount:output_type -> courier.v1.CreateMailAccountResponse
+	50, // 50: courier.v1.MailService.UpdateMailAccount:output_type -> courier.v1.UpdateMailAccountResponse
+	51, // 51: courier.v1.MailService.DeleteMailAccount:output_type -> courier.v1.DeleteMailAccountResponse
+	52, // 52: courier.v1.MailService.TestMailAccount:output_type -> courier.v1.TestMailAccountResponse
+	53, // 53: courier.v1.MailService.TriggerMailSync:output_type -> courier.v1.TriggerMailSyncResponse
+	54, // 54: courier.v1.MailService.CreateMailFolder:output_type -> courier.v1.CreateMailFolderResponse
+	55, // 55: courier.v1.MailService.ListMailFolders:output_type -> courier.v1.ListMailFoldersResponse
+	56, // 56: courier.v1.MailService.ListMailMessages:output_type -> courier.v1.ListMailMessagesResponse
+	57, // 57: courier.v1.MailService.GetMailMessage:output_type -> courier.v1.GetMailMessageResponse
+	58, // 58: courier.v1.MailService.MarkMailMessageRead:output_type -> courier.v1.MarkMailMessageReadResponse
+	59, // 59: courier.v1.MailService.MarkMailMessageUnread:output_type -> courier.v1.MarkMailMessageUnreadResponse
+	60, // 60: courier.v1.MailService.DeleteMailMessage:output_type -> courier.v1.DeleteMailMessageResponse
+	61, // 61: courier.v1.MailService.MoveMailMessage:output_type -> courier.v1.MoveMailMessageResponse
+	62, // 62: courier.v1.MailService.MoveMailMessages:output_type -> courier.v1.MoveMailMessagesResponse
+	63, // 63: courier.v1.MailService.SearchMailMessages:output_type -> courier.v1.SearchMailMessagesResponse
+	64, // 64: courier.v1.MailService.SendMail:output_type -> courier.v1.SendMailResponse
+	65, // 65: courier.v1.CalendarService.ListCalendarAccounts:output_type -> courier.v1.ListCalendarAccountsResponse
+	66, // 66: courier.v1.CalendarService.GetCalendarAccount:output_type -> courier.v1.GetCalendarAccountResponse
+	67, // 67: courier.v1.CalendarService.CreateCalendarAccount:output_type -> courier.v1.CreateCalendarAccountResponse
+	68, // 68: courier.v1.CalendarService.UpdateCalendarAccount:output_type -> courier.v1.UpdateCalendarAccountResponse
+	69, // 69: courier.v1.CalendarService.DeleteCalendarAccount:output_type -> courier.v1.DeleteCalendarAccountResponse
+	70, // 70: courier.v1.CalendarService.TriggerCalendarSync:output_type -> courier.v1.TriggerCalendarSyncResponse
+	71, // 71: courier.v1.CalendarService.ListCalendars:output_type -> courier.v1.ListCalendarsResponse
+	72, // 72: courier.v1.CalendarService.ListCalendarEvents:output_type -> courier.v1.ListCalendarEventsResponse
+	73, // 73: courier.v1.CalendarService.GetCalendarEvent:output_type -> courier.v1.GetCalendarEventResponse
+	37, // [37:74] is the sub-list for method output_type
+	0,  // [0:37] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name

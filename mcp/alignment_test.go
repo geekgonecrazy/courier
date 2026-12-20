@@ -40,6 +40,7 @@ var expectedTools = map[string]bool{
 	"mark_mail_message_read":   true,
 	"mark_mail_message_unread": true,
 	"move_mail_message":        true,
+	"move_mail_messages":       true,
 	"create_mail_folder":       true,
 	"search_mail_messages":     true,
 	"send_mail":                true,

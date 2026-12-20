@@ -84,7 +84,7 @@ The tools are generated from the protobuf API, so they always match it:
 | Scope | Tools |
 | --- | --- |
 | read | `list_mail_accounts`, `get_mail_account`, `test_mail_account`, `list_mail_folders`, `list_mail_messages`, `get_mail_message`, `search_mail_messages`, `list_calendar_accounts`, `list_calendars`, `list_calendar_events`, `get_calendar_event` |
-| write | `trigger_mail_sync`, `mark_mail_message_read`, `mark_mail_message_unread`, `move_mail_message`, `create_mail_folder`, `trigger_calendar_sync`, `send_mail` |
+| write | `trigger_mail_sync`, `mark_mail_message_read`, `mark_mail_message_unread`, `move_mail_message`, `move_mail_messages`, `create_mail_folder`, `trigger_calendar_sync`, `send_mail` |
 
 Account management (creating, updating or deleting mail and calendar accounts)
 is web-UI-only, because those requests carry passwords. `send_mail` exists so

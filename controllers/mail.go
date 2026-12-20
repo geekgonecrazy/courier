@@ -475,6 +475,95 @@ func (c *MailController) MoveMailMessage(ctx context.Context, req *courierv1.Mov
 	return &courierv1.MoveMailMessageResponse{Message: messageSummaryToProto(updated)}, nil
 }
 
+// maxMoveBatch is how many message IDs one MoveMailMessages call takes.
+const maxMoveBatch = 100
+
+// moveFailureReason is why one message of a batch move was not moved, in
+// words fit for the response.
+func moveFailureReason(err error) string {
+	switch {
+	case errors.Is(err, mailsync.ErrSameFolder):
+		return "message is already in that folder"
+	case errors.Is(err, mailsync.ErrMessageGone):
+		return "message is no longer in its folder on the mail server; sync and retry"
+	default:
+		return "could not move the message on the mail server: " + err.Error()
+	}
+}
+
+// MoveMailMessages moves several messages to one folder of their account in
+// a single pass. Messages that cannot move (not found, another account,
+// gone from the server, already in the destination, failure on the server)
+// are reported in failures; the others are still moved.
+func (c *MailController) MoveMailMessages(ctx context.Context, req *courierv1.MoveMailMessagesRequest) (*courierv1.MoveMailMessagesResponse, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Unique IDs in the order given.
+	ids := make([]int64, 0, len(req.GetIds()))
+	seen := make(map[int64]bool, len(req.GetIds()))
+	for _, id := range req.GetIds() {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "ids is required")
+	}
+	if len(ids) > maxMoveBatch {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d messages can be moved in one call", maxMoveBatch)
+	}
+	dest, err := c.Store.MailFolders().Get(ctx, uid, req.GetDestinationFolderId())
+	if err != nil {
+		return nil, mapStoreErr(err, "folder")
+	}
+	acct, err := c.Store.MailAccounts().Get(ctx, uid, dest.AccountID)
+	if err != nil {
+		return nil, mapStoreErr(err, "mail account")
+	}
+	if !acct.Enabled {
+		return nil, status.Error(codes.FailedPrecondition, "mail account is disabled")
+	}
+
+	resp := &courierv1.MoveMailMessagesResponse{}
+	var candidates []*store.MailMessage
+	for _, id := range ids {
+		m, err := c.Store.MailMessages().Get(ctx, uid, id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				resp.Failures = append(resp.Failures, &courierv1.MoveMailMessageFailure{Id: id, Error: "message not found"})
+				continue
+			}
+			return nil, mapStoreErr(err, "message")
+		}
+		if m.AccountID != acct.ID {
+			resp.Failures = append(resp.Failures, &courierv1.MoveMailMessageFailure{
+				Id: id, Error: "destination folder belongs to another mail account",
+			})
+			continue
+		}
+		candidates = append(candidates, m)
+	}
+
+	for _, o := range c.Mail.MoveMessages(ctx, acct, candidates, dest) {
+		if o.Err != nil {
+			resp.Failures = append(resp.Failures, &courierv1.MoveMailMessageFailure{Id: o.MessageID, Error: moveFailureReason(o.Err)})
+			continue
+		}
+		updated, err := c.Store.MailMessages().Get(ctx, uid, o.MessageID)
+		if err != nil {
+			resp.Failures = append(resp.Failures, &courierv1.MoveMailMessageFailure{
+				Id: o.MessageID, Error: "moved on the mail server, but the stored message could not be read back",
+			})
+			continue
+		}
+		resp.Messages = append(resp.Messages, messageSummaryToProto(updated))
+	}
+	return resp, nil
+}
+
 func (c *MailController) SearchMailMessages(ctx context.Context, req *courierv1.SearchMailMessagesRequest) (*courierv1.SearchMailMessagesResponse, error) {
 	uid, err := userID(ctx)
 	if err != nil {

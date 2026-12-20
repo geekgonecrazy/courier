@@ -1168,6 +1168,40 @@
         ]
       }
     },
+    "/v1/mail/messages:move": {
+      "post": {
+        "summary": "Moves several messages to one folder in a single call: the batch form of\nMoveMailMessage for agents filing a list of messages at once.",
+        "operationId": "MailService_MoveMailMessages",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1MoveMailMessagesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "description": "MoveMailMessagesRequest files several messages in another folder in one\ncall. Every message must belong to the same mail account as the\ndestination folder; the messages may come from different folders of it.",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1MoveMailMessagesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MailService"
+        ]
+      }
+    },
     "/v1/mail/messages:search": {
       "get": {
         "operationId": "MailService_SearchMailMessages",
@@ -2118,11 +2152,64 @@
         }
       }
     },
+    "v1MoveMailMessageFailure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "int64"
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the message was not moved, in words fit for the caller (or model):\ngone from the server, already in the destination, message not found."
+        }
+      },
+      "description": "MoveMailMessageFailure is one message of a batch that could not be moved."
+    },
     "v1MoveMailMessageResponse": {
       "type": "object",
       "properties": {
         "message": {
           "$ref": "#/definitions/v1MailMessageSummary"
+        }
+      }
+    },
+    "v1MoveMailMessagesRequest": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "int64"
+          },
+          "description": "IDs of the messages to move. At most 100 per call; duplicates are\nignored."
+        },
+        "destinationFolderId": {
+          "type": "string",
+          "format": "int64"
+        }
+      },
+      "description": "MoveMailMessagesRequest files several messages in another folder in one\ncall. Every message must belong to the same mail account as the\ndestination folder; the messages may come from different folders of it."
+    },
+    "v1MoveMailMessagesResponse": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1MailMessageSummary"
+          },
+          "description": "The messages that were moved, in the order their IDs were given."
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1MoveMailMessageFailure"
+          },
+          "description": "Messages that were not moved, with the reason. A move of the others\nstill happened: a batch can partly succeed."
         }
       }
     },

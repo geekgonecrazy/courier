@@ -23,11 +23,11 @@ import (
 	"github.com/geekgonecrazy/courier/config"
 	"github.com/geekgonecrazy/courier/controllers"
 	"github.com/geekgonecrazy/courier/core/auth"
+	"github.com/geekgonecrazy/courier/core/caldavtest"
 	"github.com/geekgonecrazy/courier/core/calsync"
+	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/secret"
-	"github.com/geekgonecrazy/courier/core/caldavtest"
-	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 
 	v1imap "github.com/emersion/go-imap"
@@ -316,6 +316,52 @@ func TestMailAPIEndToEnd(t *testing.T) {
 		t.Fatalf("search to: status %d body %v", status, toHits)
 	}
 
+	// --- batch move: several messages to another folder in one call ---
+	var archiveID string
+	for _, f := range list {
+		if m := f.(map[string]any); str(m, "name") == "Archive" {
+			archiveID = str(m, "id")
+		}
+	}
+	if archiveID == "" {
+		t.Fatalf("no Archive folder in %v", list)
+	}
+	moveIDs := []string{str(all[1], "id"), str(all[2], "id")}
+	status, moved := call(t, client, srv.URL, cookies, "POST", "/v1/mail/messages:move",
+		map[string]any{"ids": moveIDs, "destinationFolderId": archiveID})
+	if status != http.StatusOK {
+		t.Fatalf("batch move: status %d body %v", status, moved)
+	}
+	movedMsgs := moved["messages"].([]any)
+	failures, _ := moved["failures"].([]any)
+	if len(movedMsgs) != 2 || len(failures) != 0 {
+		t.Fatalf("batch move: %v", moved)
+	}
+	for i, raw := range movedMsgs {
+		mm := raw.(map[string]any)
+		if str(mm, "id") != moveIDs[i] || str(mm, "folderId") != archiveID {
+			t.Fatalf("moved[%d] = %v, want id %s in folder %s", i, mm, moveIDs[i], archiveID)
+		}
+	}
+	if n := len(stack.IMAP.Mailbox("Archive").Messages); n != 2 {
+		t.Fatalf("archive on the server holds %d messages, want 2", n)
+	}
+	if n := len(stack.IMAP.Mailbox("INBOX").Messages); n != 4 {
+		t.Fatalf("inbox on the server holds %d messages, want 4", n)
+	}
+	// A repeat reports each message as already there: since a batch can
+	// partly succeed, that is a 200 with failures, not an error.
+	status, again := call(t, client, srv.URL, cookies, "POST", "/v1/mail/messages:move",
+		map[string]any{"ids": moveIDs, "destinationFolderId": archiveID})
+	againMsgs, _ := again["messages"].([]any)
+	againFailures, _ := again["failures"].([]any)
+	if status != http.StatusOK || len(againMsgs) != 0 || len(againFailures) != 2 {
+		t.Fatalf("repeat batch move: status %d body %v", status, again)
+	}
+	if f := againFailures[0].(map[string]any); str(f, "error") != "message is already in that folder" {
+		t.Fatalf("failure = %v", f)
+	}
+
 	// --- test connection ---
 	status, tested := call(t, client, srv.URL, cookies, "POST", "/v1/mail/accounts/"+acctID+":test", map[string]any{})
 	if status != http.StatusOK || tested["ok"] != true || tested["folderCount"] != float64(3) {
@@ -529,14 +575,18 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 	if isErr {
 		t.Fatalf("list_mail_folders failed: %v", out)
 	}
-	var folderID string
+	var folderID, archiveID string
 	for _, f := range folders["folders"].([]any) {
-		if m := f.(map[string]any); m["kind"] == "MAIL_FOLDER_KIND_INBOX" {
+		m := f.(map[string]any)
+		switch {
+		case m["kind"] == "MAIL_FOLDER_KIND_INBOX":
 			folderID = m["id"].(string)
+		case m["name"] == "Archive":
+			archiveID = m["id"].(string)
 		}
 	}
-	if folderID == "" {
-		t.Fatalf("no inbox in %v", folders)
+	if folderID == "" || archiveID == "" {
+		t.Fatalf("folders missing (inbox %q, archive %q): %v", folderID, archiveID, folders)
 	}
 	out = mcpCall(t, client, srv.URL, access, "tools/call",
 		fmt.Sprintf(`{"name":"list_mail_messages","arguments":{"folderId":%q,"pageSize":2}}`, folderID))
@@ -597,6 +647,24 @@ func TestMCPToolsServeRealMail(t *testing.T) {
 	}
 	if !stack.IMAP.HasFlag(inbox, uint32(targetUID), v1imap.SeenFlag) {
 		t.Fatal("mark_mail_message_read did not set \\Seen on the server")
+	}
+
+	// move_mail_messages: several messages into one folder in a single call.
+	second := page["messages"].([]any)[1].(map[string]any)
+	out = mcpCall(t, client, srv.URL, access, "tools/call",
+		fmt.Sprintf(`{"name":"move_mail_messages","arguments":{"ids":[%q,%q],"destinationFolderId":%q}}`,
+			first["id"], second["id"], archiveID))
+	movedBatch, isErr := toolResult(t, out)
+	if isErr || len(movedBatch["messages"].([]any)) != 2 || movedBatch["failures"] != nil {
+		t.Fatalf("move_mail_messages: isErr=%v %v", isErr, movedBatch)
+	}
+	for _, raw := range movedBatch["messages"].([]any) {
+		if m := raw.(map[string]any); str(m, "folderId") != archiveID {
+			t.Fatalf("move_mail_messages put a message in folder %s, want %s", str(m, "folderId"), archiveID)
+		}
+	}
+	if n := len(stack.IMAP.Mailbox("Archive").Messages); n != 2 {
+		t.Fatalf("archive on the server holds %d messages after move_mail_messages, want 2", n)
 	}
 
 	// Sending is a tool that always explains itself.

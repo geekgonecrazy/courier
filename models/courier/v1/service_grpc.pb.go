@@ -484,6 +484,7 @@ const (
 	MailService_MarkMailMessageUnread_FullMethodName = "/courier.v1.MailService/MarkMailMessageUnread"
 	MailService_DeleteMailMessage_FullMethodName     = "/courier.v1.MailService/DeleteMailMessage"
 	MailService_MoveMailMessage_FullMethodName       = "/courier.v1.MailService/MoveMailMessage"
+	MailService_MoveMailMessages_FullMethodName      = "/courier.v1.MailService/MoveMailMessages"
 	MailService_SearchMailMessages_FullMethodName    = "/courier.v1.MailService/SearchMailMessages"
 	MailService_SendMail_FullMethodName              = "/courier.v1.MailService/SendMail"
 )
@@ -516,6 +517,9 @@ type MailServiceClient interface {
 	// the web UI.
 	DeleteMailMessage(ctx context.Context, in *DeleteMailMessageRequest, opts ...grpc.CallOption) (*DeleteMailMessageResponse, error)
 	MoveMailMessage(ctx context.Context, in *MoveMailMessageRequest, opts ...grpc.CallOption) (*MoveMailMessageResponse, error)
+	// Moves several messages to one folder in a single call: the batch form of
+	// MoveMailMessage for agents filing a list of messages at once.
+	MoveMailMessages(ctx context.Context, in *MoveMailMessagesRequest, opts ...grpc.CallOption) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(ctx context.Context, in *SearchMailMessagesRequest, opts ...grpc.CallOption) (*SearchMailMessagesResponse, error)
 	// Sending
 	SendMail(ctx context.Context, in *SendMailRequest, opts ...grpc.CallOption) (*SendMailResponse, error)
@@ -679,6 +683,16 @@ func (c *mailServiceClient) MoveMailMessage(ctx context.Context, in *MoveMailMes
 	return out, nil
 }
 
+func (c *mailServiceClient) MoveMailMessages(ctx context.Context, in *MoveMailMessagesRequest, opts ...grpc.CallOption) (*MoveMailMessagesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MoveMailMessagesResponse)
+	err := c.cc.Invoke(ctx, MailService_MoveMailMessages_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *mailServiceClient) SearchMailMessages(ctx context.Context, in *SearchMailMessagesRequest, opts ...grpc.CallOption) (*SearchMailMessagesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SearchMailMessagesResponse)
@@ -727,6 +741,9 @@ type MailServiceServer interface {
 	// the web UI.
 	DeleteMailMessage(context.Context, *DeleteMailMessageRequest) (*DeleteMailMessageResponse, error)
 	MoveMailMessage(context.Context, *MoveMailMessageRequest) (*MoveMailMessageResponse, error)
+	// Moves several messages to one folder in a single call: the batch form of
+	// MoveMailMessage for agents filing a list of messages at once.
+	MoveMailMessages(context.Context, *MoveMailMessagesRequest) (*MoveMailMessagesResponse, error)
 	SearchMailMessages(context.Context, *SearchMailMessagesRequest) (*SearchMailMessagesResponse, error)
 	// Sending
 	SendMail(context.Context, *SendMailRequest) (*SendMailResponse, error)
@@ -783,6 +800,9 @@ func (UnimplementedMailServiceServer) DeleteMailMessage(context.Context, *Delete
 }
 func (UnimplementedMailServiceServer) MoveMailMessage(context.Context, *MoveMailMessageRequest) (*MoveMailMessageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method MoveMailMessage not implemented")
+}
+func (UnimplementedMailServiceServer) MoveMailMessages(context.Context, *MoveMailMessagesRequest) (*MoveMailMessagesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MoveMailMessages not implemented")
 }
 func (UnimplementedMailServiceServer) SearchMailMessages(context.Context, *SearchMailMessagesRequest) (*SearchMailMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SearchMailMessages not implemented")
@@ -1080,6 +1100,24 @@ func _MailService_MoveMailMessage_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MailService_MoveMailMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MoveMailMessagesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MailServiceServer).MoveMailMessages(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MailService_MoveMailMessages_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MailServiceServer).MoveMailMessages(ctx, req.(*MoveMailMessagesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MailService_SearchMailMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SearchMailMessagesRequest)
 	if err := dec(in); err != nil {
@@ -1182,6 +1220,10 @@ var MailService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "MoveMailMessage",
 			Handler:    _MailService_MoveMailMessage_Handler,
+		},
+		{
+			MethodName: "MoveMailMessages",
+			Handler:    _MailService_MoveMailMessages_Handler,
 		},
 		{
 			MethodName: "SearchMailMessages",
