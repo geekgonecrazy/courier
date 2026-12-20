@@ -3,8 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 
+	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/core/secret"
 	"gopkg.in/yaml.v3"
 )
@@ -34,8 +36,13 @@ func Load(path string) (Config, error) {
 
 func (c Config) Validate() error {
 	var errs []error
-	if c.Server.Address == "" {
+	if len(c.Server.Address) == 0 {
 		errs = append(errs, errors.New("server.address is required"))
+	}
+	for _, addr := range c.Server.Address {
+		if _, port, err := net.SplitHostPort(addr); err != nil || port == "" {
+			errs = append(errs, fmt.Errorf("server.address %q must be host:port (as in \":8080\" or \"127.0.0.1:8080\")", addr))
+		}
 	}
 	if c.Database.Path == "" {
 		errs = append(errs, errors.New("database.path is required"))
@@ -84,5 +91,27 @@ func (c Config) Validate() error {
 	if c.Calendar.SyncTimeout <= 0 {
 		errs = append(errs, errors.New("calendar.sync_timeout must be positive"))
 	}
+	errs = append(errs, c.Google.validate()...)
 	return errors.Join(errs...)
+}
+
+func (g GoogleConfig) validate() []error {
+	if !g.Enabled() {
+		return nil
+	}
+	var errs []error
+	if g.ClientSecret == "" {
+		errs = append(errs, errors.New("google.client_secret is required when google.client_id is set"))
+	}
+	if _, err := g.LoopbackURL(); err != nil {
+		errs = append(errs, fmt.Errorf("google.redirect_uri: %w", err))
+	}
+	return errs
+}
+
+// LoopbackURL is the base URL (scheme, host and port) of the redirect URI:
+// the address a browser on the machine running Courier must open to start a
+// Google sign-in.
+func (g GoogleConfig) LoopbackURL() (string, error) {
+	return (google.Credentials{RedirectURI: g.RedirectURI}).LoopbackURL()
 }

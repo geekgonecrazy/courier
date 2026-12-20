@@ -1,4 +1,10 @@
 server:
+  # One address, or a list to listen on all of them. Google sign-in has to
+  # be started from a browser on the machine running Courier, so add the
+  # loopback address next to the usual one (see "Google (Gmail and Google
+  # Calendar)" in the README):
+  #   address: ["192.168.1.10:8080", "127.0.0.1:8080"]
+  # ":8080" already includes the loopback address.
   address: ":8080"
   internal_address: ":9090"             # /health, /health/ready, /metrics. Empty to disable.
   # Externally-reachable base URL (scheme + host, no trailing slash). Required
@@ -30,7 +36,8 @@ mcp:
   code_ttl: 60s                         # one-time authorization codes
 
 mail:
-  # AES-256 key that encrypts IMAP passwords at rest (AES-256-GCM). Required;
+  # AES-256 key that encrypts account passwords (and Google refresh tokens)
+  # at rest (AES-256-GCM). Required;
   # 32 bytes, base64-encoded. Generate with: go run ./cmd/genkeys
   encryption_key: "${MAIL_ENCRYPTION_KEY}"
   # Sending is not implemented yet. Leave false: SendMail refuses with a clear
@@ -45,6 +52,17 @@ mail:
 calendar:
   poll_interval: 15m                   # how often each CalDAV account is synced
   sync_timeout: 5m
+
+# "Sign in with Google": connects one Google account as a Gmail mail account
+# and a Google Calendar calendar account. Left out or empty: the feature is
+# off. See the README section "Google (Gmail and Google Calendar)".
+google:
+  # From an OAuth client of type "Desktop app" in the Google Cloud console.
+  client_id: ""
+  client_secret: "${GOOGLE_CLIENT_SECRET}"
+  # Where Google sends the browser after the sign-in. Must be a loopback
+  # address of the machine running Courier, registered for the OAuth client.
+  redirect_uri: "http://127.0.0.1:8080/v1/google/callback"
 
 log:
   level: info                           # debug | info | warn | error

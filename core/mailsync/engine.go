@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/core/secret"
 	"github.com/geekgonecrazy/courier/store"
 )
@@ -86,6 +87,9 @@ type Engine struct {
 	Cfg     Config
 	Logger  *slog.Logger
 	Now     func() time.Time
+	// Tokens supplies the access tokens of accounts that sign in with Google
+	// (store.AuthTypeGoogle). Nil: such accounts cannot connect.
+	Tokens google.TokenSource
 }
 
 // NewEngine builds an engine and its connection pool.
@@ -129,7 +133,7 @@ func (e *Engine) Sync(ctx context.Context, accountID int64) (*SyncResult, error)
 	_ = e.Store.MailAccounts().SetSyncing(ctx, accountID, true)
 
 	res := &SyncResult{}
-	syncErr := e.sync(ctx, accountID, dial, res)
+	syncErr := e.sync(ctx, acct, dial, res)
 	res.Duration = e.Now().Sub(start)
 
 	errMsg := ""
@@ -146,21 +150,31 @@ func (e *Engine) Sync(ctx context.Context, accountID int64) (*SyncResult, error)
 	return res, syncErr
 }
 
-// connConfig decrypts the account password into a dial configuration. The
+// connConfig builds the dial configuration of an account: a password account
+// signs in with its decrypted password, a Google account with an access token
+// fetched from its encrypted refresh token when the connection logs in. The
 // plaintext exists only for as long as the dial function does.
 func (e *Engine) connConfig(acct *store.MailAccount) (ConnConfig, error) {
-	password, err := e.Secrets.Decrypt(acct.PasswordEnc)
-	if err != nil {
-		return ConnConfig{}, fmt.Errorf("decrypt password for account %d: %w", acct.ID, err)
-	}
-	return ConnConfig{
+	cfg := ConnConfig{
 		Host:           acct.Host,
 		Port:           acct.Port,
 		TLS:            TLSMode(acct.TLSMode),
 		Username:       acct.Username,
-		Password:       string(password),
 		ConnectTimeout: e.Cfg.ConnectTimeout,
-	}, nil
+	}
+	if acct.AuthType.IsGoogle() {
+		if e.Tokens == nil {
+			return ConnConfig{}, errors.New("cannot connect a Google account: this server has no Google token source")
+		}
+		cfg.OAuth2 = func(ctx context.Context) (string, error) { return e.Tokens.AccessToken(ctx, acct.PasswordEnc) }
+		return cfg, nil
+	}
+	password, err := e.Secrets.Decrypt(acct.PasswordEnc)
+	if err != nil {
+		return ConnConfig{}, fmt.Errorf("decrypt password for account %d: %w", acct.ID, err)
+	}
+	cfg.Password = string(password)
+	return cfg, nil
 }
 
 // initialSyncDone reports whether every present folder of the account has
@@ -179,11 +193,15 @@ func (e *Engine) initialSyncDone(ctx context.Context, accountID int64) (bool, er
 	return true, nil
 }
 
-func (e *Engine) sync(ctx context.Context, accountID int64, dial func(context.Context) (Conn, error), res *SyncResult) error {
+func (e *Engine) sync(ctx context.Context, acct *store.MailAccount, dial func(context.Context) (Conn, error), res *SyncResult) error {
+	accountID := acct.ID
 	err := e.Pool.With(ctx, accountID, dial, func(c Conn) error {
 		list, err := c.ListFolders(ctx)
 		if err != nil {
 			return fmt.Errorf("list folders: %w", err)
+		}
+		if acct.AuthType.IsGoogle() {
+			list = withoutGmailSystemFolders(list)
 		}
 		folders, err := e.Store.MailFolders().SyncList(ctx, accountID, folderSpecs(list))
 		if err != nil {

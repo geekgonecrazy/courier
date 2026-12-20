@@ -50,7 +50,7 @@ func discardLogger() *slog.Logger {
 //	→ refresh rotation → reuse detection → revocation from the management API.
 func TestOAuthMCPFlow(t *testing.T) {
 	cfg := config.Config{
-		Server:   config.ServerConfig{Address: ":0", PublicURL: "https://log.test"},
+		Server:   config.ServerConfig{Address: config.AddressList{":0"}, PublicURL: "https://log.test"},
 		Database: config.DatabaseConfig{Path: "unused"},
 		Auth: config.AuthConfig{
 			AccessTokenTTL:  15 * time.Minute,

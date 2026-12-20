@@ -9,6 +9,8 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -30,8 +32,30 @@ type Store interface {
 	CalendarAccounts() CalendarAccountStore
 	Calendars() CalendarStore
 	CalendarEvents() CalendarEventStore
+	Google() GoogleStore
 	Close() error
 }
+
+// --- Auth types ---
+
+// AuthType is how an account signs in to its server: with a password, or
+// with tokens kept fresh by "Sign in with Google" (core/google).
+type AuthType int32
+
+const (
+	// AuthTypePassword is the classic login: username and password,
+	// basic auth for IMAP and CalDAV.
+	AuthTypePassword AuthType = 0
+	// AuthTypeGoogle is a Gmail or Google Calendar account connected by
+	// "Sign in with Google": SASL XOAUTH2 for mail, a bearer token for
+	// CalDAV.
+	AuthTypeGoogle AuthType = 1
+)
+
+// IsGoogle reports whether the account authenticates with an access token
+// from the Google token source (account.PasswordEnc is then its encrypted
+// refresh token) instead of a password.
+func (t AuthType) IsGoogle() bool { return t == AuthTypeGoogle }
 
 // --- Users ---
 
@@ -152,6 +176,13 @@ type MailAccount struct {
 	TLSMode         int32 // mirrors courierv1.TlsMode
 	Username        string
 	PasswordEnc     string
+	// Email, AuthType and GoogleLink describe how the account signs in.
+	// A Google account carries the Google address here, is AuthTypeGoogle,
+	// and shares its GoogleLink with the calendar account connected by the
+	// same sign-in.
+	Email           string
+	AuthType        AuthType
+	GoogleLink      string
 	Enabled         bool
 	InitialSyncDone bool
 	Syncing         bool
@@ -350,7 +381,12 @@ type CalendarAccount struct {
 	URL         string
 	Username    string
 	PasswordEnc string
-	Enabled     bool
+	// Email, AuthType and GoogleLink describe how the account signs in;
+	// see MailAccount.
+	Email      string
+	AuthType   AuthType
+	GoogleLink string
+	Enabled    bool
 	Syncing     bool
 	LastSyncAt  *time.Time
 	LastError   string
@@ -467,4 +503,67 @@ type CalendarEventStore interface {
 	// DeleteAllForCalendar drops every event of a calendar before a full
 	// re-sync.
 	DeleteAllForCalendar(ctx context.Context, calendarID int64) error
+}
+
+// --- Google sign-in ---
+
+// GoogleLink identifies the Google account a mail and a calendar account
+// were connected from: both rows of one sign-in carry the same value, and
+// looking it up is how an existing pair is found again. The user and the
+// Google address are both part of it, so rows of different users (or of
+// different Google accounts) never share a link.
+func GoogleLink(userID int64, email string) string {
+	return fmt.Sprintf("%d:%s", userID, strings.ToLower(strings.TrimSpace(email)))
+}
+
+// GoogleSignIn is a pending sign-in: started in the browser, not yet
+// completed by Google sending it back. Only the hash of the state is
+// stored, so a copy of the database cannot finish a sign-in.
+type GoogleSignIn struct {
+	StateHash string
+	UserID    int64
+	// Verifier is the PKCE code verifier matching the challenge sent to
+	// Google; the token exchange needs it.
+	Verifier    string
+	RedirectURI string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
+// GoogleAccount is a Google account being connected: its encrypted refresh
+// token and the connection settings the two account rows (mail and
+// calendar) are created or updated with.
+type GoogleAccount struct {
+	UserID   int64
+	Email    string
+	TokenEnc string // encrypted refresh token, shared by both rows
+	MailHost string
+	MailPort int32
+	// MailTLSMode mirrors courierv1.TlsMode; Gmail connects with implicit
+	// TLS.
+	MailTLSMode int32
+	CalURL      string
+	Enabled     bool
+	CreatedAt   time.Time
+}
+
+// GoogleStore keeps pending Google sign-ins and connects Google accounts.
+type GoogleStore interface {
+	// CreateSignIn stores a pending sign-in until it is consumed or it
+	// expires.
+	CreateSignIn(ctx context.Context, s *GoogleSignIn) error
+	// ConsumeSignIn atomically fetches and deletes the pending sign-in
+	// with the given state hash, so it can complete only once. Returns
+	// ErrNotFound when there is no such sign-in or it expired before now.
+	ConsumeSignIn(ctx context.Context, stateHash string, now time.Time) (*GoogleSignIn, error)
+	// Pair returns the mail and the calendar account the user already
+	// connected from this Google account (matched by GoogleLink); either
+	// may be nil.
+	Pair(ctx context.Context, userID int64, link string) (*MailAccount, *CalendarAccount, error)
+	// ConnectAccount creates or updates the mail and the calendar account
+	// rows of the Google account and returns their ids.
+	ConnectAccount(ctx context.Context, a *GoogleAccount) (mailID, calID int64, err error)
+	// DeleteExpiredSignIns drops pending sign-ins that expired before the
+	// given time and returns how many.
+	DeleteExpiredSignIns(ctx context.Context, before time.Time) (int64, error)
 }

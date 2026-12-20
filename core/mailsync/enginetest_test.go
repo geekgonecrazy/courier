@@ -1,7 +1,7 @@
 package mailsync
 
 // Test harness: a real store and engine talking to the in-memory IMAP
-// server from internal/imaptest. Sample messages here are synthetic.
+// server from core/imaptest. Sample messages here are synthetic.
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/geekgonecrazy/courier/core/secret"
-	"github.com/geekgonecrazy/courier/internal/imaptest"
+	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/store"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 )

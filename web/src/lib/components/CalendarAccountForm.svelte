@@ -59,7 +59,9 @@
     busy = true;
     error = '';
     try {
-      const input = { label: label.trim(), url: url.trim(), username: username.trim(), password, disabled };
+      // Trimmed: a paste that carries surrounding whitespace would be
+      // saved as part of the password and fail at the server invisibly.
+      const input = { label: label.trim(), url: url.trim(), username: username.trim(), password: password.trim(), disabled };
       if (!input.url) throw new Error('CalDAV URL is required.');
       if (!input.username) throw new Error('Email address / username is required.');
       if (!account && !password) throw new Error('Password is required.');

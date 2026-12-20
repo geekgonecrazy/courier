@@ -80,7 +80,9 @@
     busy = true;
     error = '';
     try {
-      const input = { label: label.trim(), imapHost: host.trim(), imapPort: port, tlsMode, username: username.trim(), password, disabled };
+      // Trimmed: a paste that carries surrounding whitespace would be
+      // saved as part of the password and fail at the server invisibly.
+      const input = { label: label.trim(), imapHost: host.trim(), imapPort: port, tlsMode, username: username.trim(), password: password.trim(), disabled };
       if (!input.imapHost) throw new Error('IMAP server is required.');
       if (!input.username) throw new Error('Email address / username is required.');
       if (!account && !password) throw new Error('Password is required.');

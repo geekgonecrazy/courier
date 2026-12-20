@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/core/secret"
 	"github.com/geekgonecrazy/courier/store"
 )
@@ -32,6 +33,9 @@ type Engine struct {
 	Now     func() time.Time
 	// RequestTimeout bounds each HTTP request to the CalDAV server.
 	RequestTimeout time.Duration
+	// Tokens supplies the access tokens of accounts that sign in with Google
+	// (store.AuthTypeGoogle). Nil: such accounts cannot connect.
+	Tokens google.TokenSource
 }
 
 func NewEngine(st store.Store, secrets *secret.Box, logger *slog.Logger) *Engine {
@@ -69,6 +73,12 @@ func (e *Engine) Sync(ctx context.Context, accountID int64) (*SyncResult, error)
 	errMsg := ""
 	if syncErr != nil {
 		errMsg = syncErr.Error()
+		var te *tokenError
+		if errors.As(syncErr, &te) {
+			// The token could not be obtained: say why, not through which
+			// request it showed.
+			errMsg = te.Error()
+		}
 		e.Logger.Warn("calendar sync failed", "account_id", accountID, "err", syncErr)
 	} else {
 		e.Logger.Debug("calendar sync done", "account_id", accountID, "calendars", res.Calendars,
@@ -78,12 +88,25 @@ func (e *Engine) Sync(ctx context.Context, accountID int64) (*SyncResult, error)
 	return res, syncErr
 }
 
+// connConfig builds the connection configuration of an account: a password
+// account authenticates with basic auth, a Google account with an access
+// token fetched from its encrypted refresh token as requests are made.
 func (e *Engine) connConfig(acct *store.CalendarAccount) (ConnConfig, error) {
+	cfg := ConnConfig{URL: acct.URL, Username: acct.Username, Timeout: e.RequestTimeout}
+	if acct.AuthType.IsGoogle() {
+		if e.Tokens == nil {
+			return ConnConfig{}, errors.New("cannot connect a Google account: this server has no Google token source")
+		}
+		cfg.AccessToken = func(ctx context.Context) (string, error) { return e.Tokens.AccessToken(ctx, acct.PasswordEnc) }
+		cfg.HomeSetFallback = google.CalDAVEventsPath(acct.Email)
+		return cfg, nil
+	}
 	password, err := e.Secrets.Decrypt(acct.PasswordEnc)
 	if err != nil {
 		return ConnConfig{}, fmt.Errorf("decrypt password for account %d: %w", acct.ID, err)
 	}
-	return ConnConfig{URL: acct.URL, Username: acct.Username, Password: string(password), Timeout: e.RequestTimeout}, nil
+	cfg.Password = string(password)
+	return cfg, nil
 }
 
 func (e *Engine) sync(ctx context.Context, accountID int64, client Client, res *SyncResult) error {

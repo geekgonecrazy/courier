@@ -95,6 +95,44 @@ func classifyFolder(name, delimiter string, attrs []string) FolderKind {
 	return KindOther
 }
 
+// gmailSyncedFolders are the Gmail system folders Courier does sync, by the
+// name after "[Gmail]/". The others are left out (see withoutGmailSystemFolders).
+var gmailSyncedFolders = map[string]bool{
+	"sent mail": true,
+	"drafts":    true,
+	"spam":      true,
+	"trash":     true,
+}
+
+// withoutGmailSystemFolders removes the folders of a Google account that
+// Courier must not sync. Gmail keeps every message in several of its system
+// folders at once (everything is in "All Mail", with "Important", "Starred"
+// and "Chats" as views on the same messages), so syncing them all would store
+// each message more than once. "[Gmail]" itself is the container of those
+// folders and cannot be opened. What is kept: INBOX, the user's own labels,
+// and Sent Mail, Drafts, Spam and Trash.
+func withoutGmailSystemFolders(folders []FolderInfo) []FolderInfo {
+	kept := make([]FolderInfo, 0, len(folders))
+	for _, f := range folders {
+		if !isGmailSystemFolder(f.Name) {
+			kept = append(kept, f)
+		}
+	}
+	return kept
+}
+
+func isGmailSystemFolder(name string) bool {
+	lower := strings.ToLower(name)
+	if lower == "[gmail]" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(lower, "[gmail]/")
+	if !ok {
+		return false // INBOX or a user label
+	}
+	return !gmailSyncedFolders[rest]
+}
+
 // folderSpecs converts a LIST result into store specs ordered INBOX first and
 // then by name, so the inbox becomes useful first on a first sync.
 func folderSpecs(folders []FolderInfo) []store.FolderSpec {

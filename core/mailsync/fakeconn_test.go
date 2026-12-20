@@ -137,7 +137,7 @@ func TestSyncUsesCondstoreToSkipWork(t *testing.T) {
 	// Swap the pool's dialer for the fake by replacing the engine's pool dial:
 	// the engine dials through Pool.With, so run the sync body directly.
 	res := &SyncResult{}
-	if err := h.eng.sync(context.Background(), h.acct, func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
+	if err := h.eng.sync(context.Background(), h.account(t), func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
 		t.Fatal(err)
 	}
 	if res.NewMessages != 4 || res.Backlog != 0 {
@@ -152,7 +152,7 @@ func TestSyncUsesCondstoreToSkipWork(t *testing.T) {
 	// stops there — no SEARCH, no FETCH.
 	searches, fetches := conn.searches, conn.flagFetches
 	res = &SyncResult{}
-	if err := h.eng.sync(context.Background(), h.acct, func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
+	if err := h.eng.sync(context.Background(), h.account(t), func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
 		t.Fatal(err)
 	}
 	if !res.Empty() || conn.searches != searches || conn.flagFetches != fetches {
@@ -165,7 +165,7 @@ func TestSyncUsesCondstoreToSkipWork(t *testing.T) {
 	since := conn.modseq
 	conn.setFlags(2, "\\Seen")
 	res = &SyncResult{}
-	if err := h.eng.sync(context.Background(), h.acct, func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
+	if err := h.eng.sync(context.Background(), h.account(t), func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
 		t.Fatal(err)
 	}
 	if res.UpdatedFlags != 1 || conn.flagFetches != fetches+1 || conn.lastSince != since || !conn.flagFetchAll {
@@ -185,7 +185,7 @@ func TestSyncUsesCondstoreToSkipWork(t *testing.T) {
 	// New mail bumps the mod-sequence too.
 	newUID := conn.add(simpleMsg(9, "new"))
 	res = &SyncResult{}
-	if err := h.eng.sync(context.Background(), h.acct, func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
+	if err := h.eng.sync(context.Background(), h.account(t), func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
 		t.Fatal(err)
 	}
 	if res.NewMessages != 1 || len(h.list(t, folder.ID)) != 5 {
@@ -273,7 +273,7 @@ func TestSyncWithoutUsableModSeqStillSyncsFlags(t *testing.T) {
 	run := func() {
 		t.Helper()
 		res := &SyncResult{}
-		if err := h.eng.sync(context.Background(), h.acct, func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
+		if err := h.eng.sync(context.Background(), h.account(t), func(context.Context) (Conn, error) { return conn, nil }, res); err != nil {
 			t.Fatal(err)
 		}
 	}

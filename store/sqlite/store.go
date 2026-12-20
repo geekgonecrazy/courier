@@ -113,6 +113,7 @@ func (s *Store) Calendars() store.CalendarStore { return &calendarStore{db: s.db
 func (s *Store) CalendarEvents() store.CalendarEventStore {
 	return &calendarEventStore{db: s.db}
 }
+func (s *Store) Google() store.GoogleStore { return &googleStore{db: s.db} }
 
 func (s *Store) migrate() error {
 	ctx := context.Background()

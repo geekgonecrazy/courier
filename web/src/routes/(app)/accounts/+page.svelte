@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/stores';
   import Icon from '$lib/components/Icon.svelte';
   import MailAccountForm from '$lib/components/MailAccountForm.svelte';
   import CalendarAccountForm from '$lib/components/CalendarAccountForm.svelte';
+  import { api, ApiError } from '$lib/api/client';
   import { mailAccounts, calendarAccounts } from '$lib/api/endpoints';
   import { mailStore } from '$lib/stores/mail';
   import type { CalendarAccount, MailAccount } from '$lib/api/types';
@@ -10,6 +12,43 @@
   // Accounts: the IMAP and CalDAV accounts the server syncs from, with their
   // sync status, plus add / edit / resync / delete. Passwords are only ever
   // sent from the forms to the server; the API never returns them.
+
+  // The Google callback lands back here with ?google=<reason> and reports
+  // how the sign-in ended; the reasons are the fixed set the server sends.
+  const googleNotes: Record<string, string> = {
+    connected: 'Google account connected. Syncing has started.',
+    declined: 'The sign-in was declined at Google; nothing was connected.',
+    expired: 'The Google sign-in expired or was already used. Start it again.',
+    wrong_user: 'A different user started this Google sign-in.',
+    exchange_failed: 'Google could not complete the sign-in. Start it again.',
+    no_offline_access: 'Google did not allow continued access to this account.',
+    no_email: 'Google did not say which account signed in.',
+    not_configured: 'Google sign-in is not configured on this server.',
+    error: 'Google sign-in failed.'
+  };
+  $: googleResult = $page.url.searchParams.get('google');
+  $: googleNote = googleResult ? (googleNotes[googleResult] ?? 'Google sign-in failed.') : '';
+
+  let googleBusy = false;
+  let googleError = '';
+
+  // connectGoogle starts the browser flow: the server returns the Google
+  // authorization URL and the browser goes there; Google sends it back to
+  // this page when it is done.
+  async function connectGoogle() {
+    googleBusy = true;
+    googleError = '';
+    try {
+      const { url } = await api<{ url: string }>('/v1/google/start', { method: 'POST' });
+      window.location.href = url;
+    } catch (e) {
+      googleBusy = false;
+      googleError =
+        e instanceof ApiError && e.status === 409
+          ? 'Google sign-in is not configured on this server.'
+          : 'Could not start the Google sign-in.';
+    }
+  }
 
   let mailList: MailAccount[] = [];
   let calList: CalendarAccount[] = [];
@@ -142,6 +181,10 @@
 
   {#if error}<p class="error">{error}</p>{/if}
   {#if note}<p class="notice">{note}</p>{/if}
+  {#if googleError}<p class="error">{googleError}</p>{/if}
+  {#if googleNote}
+    <p class={googleResult === 'connected' ? 'notice' : 'error'}>{googleNote}</p>
+  {/if}
 
   <h2>Mail</h2>
   {#if loading}
@@ -216,11 +259,18 @@
       {/each}
     </div>
   {/if}
-  <div style="margin-top: 0.75rem;">
+  <div style="margin-top: 0.75rem;" class="row">
     <button on:click={() => { editingMail = null; showMailForm = true; }}>
       <Icon name="plus" size={18} /> Add mail account
     </button>
+    <button class="ghost" on:click={connectGoogle} disabled={googleBusy}>
+      Sign in with Google
+    </button>
   </div>
+  <p class="help">
+    Google connects your Gmail and Google Calendar in one step, over IMAP and
+    CalDAV, using tokens instead of an app password.
+  </p>
 
   <h2>Calendars</h2>
   {#if loading}

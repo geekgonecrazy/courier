@@ -12,7 +12,8 @@ import (
 
 type calendarAccountStore struct{ db *sql.DB }
 
-const calendarAccountCols = `id, user_id, label, url, username, password_enc, enabled, syncing, last_sync_at,
+const calendarAccountCols = `id, user_id, label, url, username, password_enc,
+	email, auth_type, google_link, enabled, syncing, last_sync_at,
 	last_error, created_at,
 	(SELECT COUNT(*) FROM calendars c WHERE c.account_id = calendar_accounts.id),
 	(SELECT COUNT(*) FROM calendar_events e JOIN calendars c ON e.calendar_id = c.id
@@ -24,7 +25,8 @@ func scanCalendarAccount(row scanner) (*store.CalendarAccount, error) {
 		enabled, syncing, lastSync sql.NullInt64
 		created                    int64
 	)
-	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.URL, &a.Username, &a.PasswordEnc, &enabled, &syncing,
+	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.URL, &a.Username, &a.PasswordEnc,
+		&a.Email, &a.AuthType, &a.GoogleLink, &enabled, &syncing,
 		&lastSync, &a.LastError, &created, &a.CalendarCount, &a.EventCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, store.ErrNotFound
@@ -83,9 +85,11 @@ func (s *calendarAccountStore) GetForSync(ctx context.Context, id int64) (*store
 func (s *calendarAccountStore) Create(ctx context.Context, a *store.CalendarAccount) (int64, error) {
 	defer trackDBOp("insert", "calendar_accounts", "Create")()
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO calendar_accounts(user_id, label, url, username, password_enc, enabled, syncing, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, 0, ?)`,
-		a.UserID, a.Label, a.URL, a.Username, a.PasswordEnc, a.Enabled, a.CreatedAt.Unix())
+		INSERT INTO calendar_accounts(user_id, label, url, username, password_enc,
+			email, auth_type, google_link, enabled, syncing, created_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+		a.UserID, a.Label, a.URL, a.Username, a.PasswordEnc,
+		a.Email, int32(a.AuthType), a.GoogleLink, a.Enabled, a.CreatedAt.Unix())
 	if err != nil {
 		return 0, fmt.Errorf("insert calendar_account: %w", err)
 	}

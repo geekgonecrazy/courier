@@ -9,12 +9,16 @@ type Config struct {
 	MCP      MCPConfig      `yaml:"mcp"`
 	Mail     MailConfig     `yaml:"mail"`
 	Calendar CalendarConfig `yaml:"calendar"`
+	Google   GoogleConfig   `yaml:"google"`
 	Log      LogConfig      `yaml:"log"`
 }
 
 type ServerConfig struct {
-	Address         string `yaml:"address"`
-	InternalAddress string `yaml:"internal_address"`
+	// Address is where the web UI and API are served. One address, or
+	// several (a YAML list) to listen on all of them — for example the usual
+	// LAN address plus 127.0.0.1, which Google sign-in must be started from.
+	Address         AddressList `yaml:"address"`
+	InternalAddress string      `yaml:"internal_address"`
 	// PublicURL is the externally-reachable base URL (scheme + host, no
 	// trailing slash). Used as the OAuth issuer, the RFC 8707 resource
 	// indicator audience, and to build discovery document URLs.
@@ -74,6 +78,25 @@ type CalendarConfig struct {
 	SyncTimeout time.Duration `yaml:"sync_timeout"`
 }
 
+// GoogleConfig holds the OAuth client used for "Sign in with Google", which
+// connects one Google account as a Gmail mail account and a Google Calendar
+// calendar account. Google sign-in is available only when client_id is set.
+type GoogleConfig struct {
+	// ClientID and ClientSecret come from an OAuth client of type "Desktop
+	// app" in the Google Cloud console. Set the secret through the
+	// environment: "${GOOGLE_CLIENT_SECRET}".
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret"`
+	// RedirectURI is where Google sends the browser after the sign-in. It
+	// must be a loopback address of the machine running Courier (Google only
+	// allows a "Desktop app" client to redirect there) and must be registered
+	// for the OAuth client.
+	RedirectURI string `yaml:"redirect_uri"`
+}
+
+// Enabled reports whether Google sign-in is configured.
+func (g GoogleConfig) Enabled() bool { return g.ClientID != "" }
+
 type LogConfig struct {
 	Level  string `yaml:"level"`
 	Format string `yaml:"format"`
@@ -82,7 +105,7 @@ type LogConfig struct {
 func defaults() Config {
 	return Config{
 		Server: ServerConfig{
-			Address:         ":8080",
+			Address:         AddressList{":8080"},
 			InternalAddress: ":9090",
 			ReadTimeout:     15 * time.Second,
 			WriteTimeout:    30 * time.Second,
@@ -113,6 +136,9 @@ func defaults() Config {
 		Calendar: CalendarConfig{
 			PollInterval: 15 * time.Minute,
 			SyncTimeout:  5 * time.Minute,
+		},
+		Google: GoogleConfig{
+			RedirectURI: "http://127.0.0.1:8080/v1/google/callback",
 		},
 		Log: LogConfig{
 			Level:  "info",

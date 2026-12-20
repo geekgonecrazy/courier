@@ -32,6 +32,7 @@ import (
 	"github.com/geekgonecrazy/courier/config"
 	"github.com/geekgonecrazy/courier/controllers"
 	"github.com/geekgonecrazy/courier/core/auth"
+	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/mcp"
 	courierv1 "github.com/geekgonecrazy/courier/models/courier/v1"
 	"github.com/geekgonecrazy/courier/router/middleware"
@@ -44,6 +45,9 @@ type Deps struct {
 	Auth       *controllers.AuthController
 	Mail       *controllers.MailController
 	Calendar   *controllers.CalendarController
+	// Google runs "Sign in with Google" (core/google); nil when the server
+	// was built without it (never in main, but tests wire partial Deps).
+	Google     *google.SignIn
 	StaticRoot fs.FS  // expected to point at the built SvelteKit app's root (with index.html at root)
 	BuildID    string // build stamp, exposed as X-Build-Id (empty = not stamped)
 }
@@ -87,6 +91,16 @@ func New(ctx context.Context, d Deps) (http.Handler, error) {
 	root.HandleFunc("POST /oauth/token", oauth.handleToken)
 	root.HandleFunc("POST /oauth/revoke", oauth.handleRevoke)
 
+	// "Sign in with Google": the browser goes out from start and comes
+	// back to the callback (the redirect URI configured for the OAuth
+	// client). The callback may be reached without a Courier session (the
+	// sign-in doubles as the first sign-in), so it is public.
+	if d.Google != nil {
+		g := &googleRoutes{signin: d.Google}
+		root.HandleFunc("POST /v1/google/start", g.start)
+		root.HandleFunc("GET /v1/google/callback", g.callback)
+	}
+
 	if d.Cfg.MCP.Enabled {
 		mcpServer := mcp.New(d.Mail, d.Calendar, d.Logger)
 		issuer, resource := Issuer(d.Cfg.Server.PublicURL), MCPResourceURI(d.Cfg.Server.PublicURL)
@@ -107,6 +121,7 @@ func New(ctx context.Context, d Deps) (http.Handler, error) {
 	// missing-cookie noise.
 	publicPaths := []string{
 		"/v1/auth/",
+		"/v1/google/",
 		"/.well-known/",
 		"/oauth/register",
 		"/oauth/token",

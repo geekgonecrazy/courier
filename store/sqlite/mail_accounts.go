@@ -12,7 +12,8 @@ import (
 
 type mailAccountStore struct{ db *sql.DB }
 
-const mailAccountCols = `id, user_id, label, imap_host, imap_port, tls_mode, username, password_enc, enabled,
+const mailAccountCols = `id, user_id, label, imap_host, imap_port, tls_mode, username, password_enc,
+	email, auth_type, google_link, enabled,
 	initial_sync_done, syncing, last_sync_at, last_error, created_at,
 	(SELECT COUNT(*) FROM mail_folders f WHERE f.account_id = mail_accounts.id AND f.present = 1),
 	(SELECT COUNT(*) FROM mail_messages m JOIN mail_folders f ON m.folder_id = f.id
@@ -25,7 +26,7 @@ func scanMailAccount(row interface{ Scan(...any) error }) (*store.MailAccount, e
 		created                             int64
 	)
 	if err := row.Scan(&a.ID, &a.UserID, &a.Label, &a.Host, &a.Port, &a.TLSMode, &a.Username, &a.PasswordEnc,
-		&enabled, &initial, &syncing, &lastSync, &a.LastError, &created,
+		&a.Email, &a.AuthType, &a.GoogleLink, &enabled, &initial, &syncing, &lastSync, &a.LastError, &created,
 		&a.FolderCount, &a.MessageCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, store.ErrNotFound
@@ -99,9 +100,10 @@ func (s *mailAccountStore) Create(ctx context.Context, a *store.MailAccount) (in
 	defer trackDBOp("insert", "mail_accounts", "Create")()
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO mail_accounts(user_id, label, imap_host, imap_port, tls_mode, username, password_enc,
-			enabled, initial_sync_done, syncing, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
-		a.UserID, a.Label, a.Host, a.Port, a.TLSMode, a.Username, a.PasswordEnc, a.Enabled, a.CreatedAt.Unix())
+			email, auth_type, google_link, enabled, initial_sync_done, syncing, created_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+		a.UserID, a.Label, a.Host, a.Port, a.TLSMode, a.Username, a.PasswordEnc,
+		a.Email, int32(a.AuthType), a.GoogleLink, a.Enabled, a.CreatedAt.Unix())
 	if err != nil {
 		return 0, fmt.Errorf("insert mail_account: %w", err)
 	}

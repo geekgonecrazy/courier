@@ -26,6 +26,7 @@ const (
 )
 
 // ConnConfig is everything needed to open one authenticated IMAP session.
+// Exactly one of Password and OAuth2 is used to log in.
 type ConnConfig struct {
 	Host           string
 	Port           int32
@@ -33,6 +34,11 @@ type ConnConfig struct {
 	Username       string
 	Password       string
 	ConnectTimeout time.Duration
+	// OAuth2, when set, logs in with SASL XOAUTH2 using the access token it
+	// returns (a Google account), instead of a password. It is called when
+	// the connection is logged in, so a cached token is reused and an
+	// expired one refreshed.
+	OAuth2 func(ctx context.Context) (string, error)
 	// InsecureSkipVerify skips certificate verification. For tests only.
 	InsecureSkipVerify bool
 }
@@ -112,8 +118,8 @@ type Conn interface {
 	Close() error
 }
 
-// Dial opens a connection and logs in. The password is used here and now; it
-// is never stored on the Conn.
+// Dial opens a connection and logs in. The credentials are used here and
+// now; they are never stored on the Conn.
 func Dial(ctx context.Context, cfg ConnConfig) (Conn, error) {
 	if cfg.Port <= 0 {
 		cfg.Port = 993
@@ -151,12 +157,35 @@ func Dial(ctx context.Context, cfg ConnConfig) (Conn, error) {
 		if err := c.WaitGreeting(); err != nil {
 			return err
 		}
+		if cfg.OAuth2 != nil {
+			return loginOAuth2(ctx, c, cfg)
+		}
 		return c.Login(cfg.Username, cfg.Password).Wait()
 	}); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
 	return ic, nil
+}
+
+// loginOAuth2 logs in with SASL XOAUTH2 and an access token from the config's
+// token source. An error from the token source (access revoked, Google
+// unreachable) is returned as is: it is the account's last_error.
+func loginOAuth2(ctx context.Context, c *imapclient.Client, cfg ConnConfig) error {
+	token, err := cfg.OAuth2(ctx)
+	if err != nil {
+		return err
+	}
+	sasl := newXOAuth2Client(cfg.Username, token)
+	if err := c.Authenticate(sasl); err != nil {
+		if sasl.refusal != "" {
+			// Gmail says why it refused the token (401: unknown or expired
+			// token; 403: the token lacks the Gmail scope).
+			return fmt.Errorf("%w (server answered %s)", err, sasl.refusal)
+		}
+		return err
+	}
+	return nil
 }
 
 type imapConn struct {

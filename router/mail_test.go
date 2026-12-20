@@ -1,8 +1,8 @@
 package router
 
 // End-to-end tests of the mail and calendar API over HTTP: the full router
-// with real engines, talking to the in-memory IMAP server (internal/imaptest)
-// and the scripted CalDAV server (internal/caldavtest). No real account is
+// with real engines, talking to the (core/imaptest)
+// and the (core/caldavtest). No real account is
 // involved; every credential here is synthetic test data.
 
 import (
@@ -26,8 +26,8 @@ import (
 	"github.com/geekgonecrazy/courier/core/calsync"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/secret"
-	"github.com/geekgonecrazy/courier/internal/caldavtest"
-	"github.com/geekgonecrazy/courier/internal/imaptest"
+	"github.com/geekgonecrazy/courier/core/caldavtest"
+	"github.com/geekgonecrazy/courier/core/imaptest"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 
 	v1imap "github.com/emersion/go-imap"
@@ -79,7 +79,7 @@ func newStack(t *testing.T) *Stack {
 	}
 	logger := discardLogger()
 	cfg := config.Config{
-		Server: config.ServerConfig{Address: ":0", PublicURL: "https://mail.test"},
+		Server: config.ServerConfig{Address: config.AddressList{":0"}, PublicURL: "https://mail.test"},
 		Auth: config.AuthConfig{
 			AccessTokenTTL: 15 * time.Minute, RefreshTokenTTL: 720 * time.Hour, CookieSecure: true,
 		},

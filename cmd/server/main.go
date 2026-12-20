@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"github.com/geekgonecrazy/courier/controllers"
 	"github.com/geekgonecrazy/courier/core/auth"
 	"github.com/geekgonecrazy/courier/core/calsync"
+	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/core/mailsync"
 	"github.com/geekgonecrazy/courier/core/metrics"
 	"github.com/geekgonecrazy/courier/core/scheduler"
@@ -66,13 +68,23 @@ func main() {
 	issuer := router.Issuer(cfg.Server.PublicURL)
 	authCtrl := controllers.NewAuthController(st, keys, issuer, cfg.Auth, cookieOpts)
 
+	// Google sign-in: one OAuth client and one token source, shared by the
+	// mail and the calendar half of every Google account. Without a client
+	// id nothing is configured and Google accounts cannot connect.
+	googleCredentials := google.Credentials{
+		ClientID: cfg.Google.ClientID, ClientSecret: cfg.Google.ClientSecret, RedirectURI: cfg.Google.RedirectURI,
+	}
+	googleTokens := google.NewTokens(googleCredentials, google.GoogleEndpoints(), box, nil)
+
 	mailEngine := mailsync.NewEngine(st, box, mailsync.Config{
 		InitialFetch:   cfg.Mail.InitialFetch,
 		BackfillPage:   cfg.Mail.BackfillPage,
 		ConnectTimeout: cfg.Mail.ConnectTimeout,
 	}, logger)
+	mailEngine.Tokens = googleTokens
 	calendarEngine := calsync.NewEngine(st, box, logger)
 	calendarEngine.RequestTimeout = 30 * time.Second
+	calendarEngine.Tokens = googleTokens
 	mailCtrl := controllers.NewMailController(st, mailEngine, nil, cfg.Mail)
 	calendarCtrl := controllers.NewCalendarController(st, calendarEngine, nil)
 
@@ -90,6 +102,25 @@ func main() {
 	startJobs(ctx, logger, calendarSched, "calendar", calendarJobIDs(st))
 	go reapIdleConnections(ctx, mailEngine)
 
+	// A Google sign-in that was started but never finished (the browser was
+	// closed, the server restarted) has expired by now; drop it.
+	if n, err := st.Google().DeleteExpiredSignIns(ctx, time.Now()); err != nil {
+		logger.Warn("could not drop expired Google sign-ins", "err", err)
+	} else if n > 0 {
+		logger.Info("dropped expired Google sign-ins", "count", n)
+	}
+	googleSignIn := &google.SignIn{
+		Store: st, Secrets: box, Tokens: googleTokens,
+		Credentials: googleCredentials, Endpoints: google.GoogleEndpoints(),
+		Logger: logger,
+		// A new pair of accounts starts syncing right away.
+		OnConnect: func(mailID, calID int64) {
+			mailEngine.Pool.Forget(mailID)
+			mailSched.Ensure(mailID, 0)
+			calendarSched.Ensure(calID, 0)
+		},
+	}
+
 	handler, err := router.New(ctx, router.Deps{
 		Cfg:        cfg,
 		Logger:     logger,
@@ -97,6 +128,7 @@ func main() {
 		Auth:       authCtrl,
 		Mail:       mailCtrl,
 		Calendar:   calendarCtrl,
+		Google:     googleSignIn,
 		StaticRoot: webfs.FS(),
 		BuildID:    webfs.BuildID,
 	})
@@ -105,20 +137,31 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := &http.Server{
-		Addr:         cfg.Server.Address,
-		Handler:      handler,
-		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
+	// Bind every address before serving any of them, so that an address
+	// that cannot be bound is reported at startup rather than leaving the
+	// server half-reachable.
+	listeners, err := listenAll(cfg.Server.Address)
+	if err != nil {
+		logger.Error("could not listen", "addresses", cfg.Server.Address.String(), "err", err)
+		os.Exit(1)
 	}
-
-	logger.Info("listening", "address", cfg.Server.Address)
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "err", err)
-			cancel()
+	var servers []*http.Server
+	for i, addr := range cfg.Server.Address {
+		srv := &http.Server{
+			Addr:         addr,
+			Handler:      handler,
+			ReadTimeout:  cfg.Server.ReadTimeout,
+			WriteTimeout: cfg.Server.WriteTimeout,
 		}
-	}()
+		servers = append(servers, srv)
+		logger.Info("listening", "address", addr)
+		go func(srv *http.Server, ln net.Listener) {
+			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("server error", "address", srv.Addr, "err", err)
+				cancel()
+			}
+		}(srv, listeners[i])
+	}
 
 	// Internal listener: /health, /health/ready, /metrics. Bind to a separate
 	// address so it can be firewalled off from external traffic. An empty
@@ -147,13 +190,33 @@ func main() {
 	logger.Info("shutting down")
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer shutdownCancel()
-	_ = srv.Shutdown(shutdownCtx)
+	for _, srv := range servers {
+		_ = srv.Shutdown(shutdownCtx)
+	}
 	if internalSrv != nil {
 		_ = internalSrv.Shutdown(shutdownCtx)
 	}
 	mailSched.Stop()
 	calendarSched.Stop()
 	mailEngine.Close()
+}
+
+// listenAll binds every address and returns the listeners in the same
+// order. When one of them cannot be bound, the ones already bound are closed
+// again and an error naming the address is returned.
+func listenAll(addresses config.AddressList) ([]net.Listener, error) {
+	listeners := make([]net.Listener, 0, len(addresses))
+	for _, addr := range addresses {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			for _, open := range listeners {
+				_ = open.Close()
+			}
+			return nil, fmt.Errorf("%s: %w", addr, err)
+		}
+		listeners = append(listeners, ln)
+	}
+	return listeners, nil
 }
 
 // mailJobIDs lists the ids of the enabled mail accounts.
