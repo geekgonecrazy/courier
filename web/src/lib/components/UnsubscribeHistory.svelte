@@ -6,7 +6,8 @@
   import type { MailUnsubscribeRecord, MailUnsubscribeStatus } from '$lib/api/types';
 
   // Every unsubscribe request the user has made, including failures, with the
-  // sender/list identity that future messages are matched against.
+  // sender/list identity that future messages are matched against. Rendered
+  // inside the mail shell (not as a top-level app section).
   let records: MailUnsubscribeRecord[] = [];
   let loading = true;
   let error = '';
@@ -68,9 +69,8 @@
   }
 </script>
 
-<div class="app-shell">
-  <h1 class="title-large">Unsubscribes</h1>
-  <p class="subtitle">
+<div class="history-content">
+  <p class="muted" style="font-size: 0.9rem; margin-bottom: 1rem;">
     Every unsubscribe you've requested from a message, with its outcome. Mail that arrives after a
     successful unsubscribe from the same list or sender is flagged in your inbox.
   </p>
@@ -125,3 +125,10 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .history-content {
+    padding: 1rem 1.25rem 3rem;
+    max-width: 820px;
+  }
+</style>

@@ -45,9 +45,6 @@
       <a href="/calendar" class:active={path.startsWith('/calendar')} aria-current={path.startsWith('/calendar') ? 'page' : undefined}>
         <Icon name="calendar" size={18} /><span>Calendar</span>
       </a>
-      <a href="/unsubscribes" class:active={path.startsWith('/unsubscribes')} aria-current={path.startsWith('/unsubscribes') ? 'page' : undefined}>
-        <Icon name="unsubscribe" size={18} /><span>Unsubscribes</span>
-      </a>
       <a href="/accounts" class:active={path.startsWith('/accounts')} aria-current={path.startsWith('/accounts') ? 'page' : undefined}>
         <Icon name="accounts" size={18} /><span>Accounts</span>
       </a>

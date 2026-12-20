@@ -7,6 +7,7 @@
   import { mail, mailAccounts } from '$lib/api/endpoints';
   import NewFolderModal from '$lib/components/NewFolderModal.svelte';
   import ComposeModal from '$lib/components/ComposeModal.svelte';
+  import UnsubscribeHistory from '$lib/components/UnsubscribeHistory.svelte';
   import { formatListDate, formatAddress } from '$lib/util/format';
   import type { MailAccount, MailFolderKind, MailMessageSummary } from '$lib/api/types';
 
@@ -57,6 +58,9 @@
   $: selectedId = typeof $page.params.id === 'string' ? $page.params.id : '';
   // ?sidebar=1 shows only the folder list (the narrow-screen "Folders" button).
   $: sidebarOnly = $page.url.searchParams.has('sidebar');
+  // ?view=unsubscribes shows the unsubscribe history inside the mail shell,
+  // replacing the message list/reading pane.
+  $: historyView = $page.url.searchParams.get('view') === 'unsubscribes';
   $: account = $mailStore.accounts.find((a) => a.id === accountId) ?? null;
   $: folders = accountId ? ($mailStore.folders[accountId] ?? []) : [];
   $: currentFolder = folders.find((f) => f.id === folderId) ?? null;
@@ -95,9 +99,10 @@
     }
   }
 
-  // Default selection: the first account's inbox.
+  // Default selection: the first account's inbox (not while viewing the
+  // unsubscribe history inside the mail shell).
   let autoSelected = false;
-  $: if ($mailStore.loaded && !autoSelected && !accountId && !sidebarOnly && $mailStore.accounts.length > 0) {
+  $: if ($mailStore.loaded && !autoSelected && !accountId && !sidebarOnly && !historyView && $mailStore.accounts.length > 0) {
     autoSelected = true;
     selectAccount($mailStore.accounts[0].id);
   }
@@ -120,10 +125,12 @@
   // filters).
   let listKey = '';
   $: if ($mailStore.loaded || accountId) {
-    const key = `${accountId}|${folderId}|${query}|${unreadOnly}|${unsubscribableOnly}|${afterUnsubscribeOnly}`;
+    const key = historyView
+      ? 'history'
+      : `${accountId}|${folderId}|${query}|${unreadOnly}|${unsubscribableOnly}|${afterUnsubscribeOnly}`;
     if (key !== listKey) {
       listKey = key;
-      void loadList(key);
+      if (!historyView) void loadList(key);
     }
   }
 
@@ -330,19 +337,32 @@
   }
 
   // Narrow screens show one pane at a time: the folder list, the message
-  // list, or the reading pane.
-  $: shellClass = selectedId
-    ? 'show-read'
-    : sidebarOnly
-      ? 'show-sidebar'
-      : folderId || query || unsubscribableOnly || afterUnsubscribeOnly
-        ? 'show-list'
-        : 'show-sidebar';
+  // list, the reading pane, or the in-mail unsubscribe history.
+  $: shellClass = historyView
+    ? 'history-view show-history'
+    : selectedId
+      ? 'show-read'
+      : sidebarOnly
+        ? 'show-sidebar'
+        : folderId || query || unsubscribableOnly || afterUnsubscribeOnly
+          ? 'show-list'
+          : 'show-sidebar';
 </script>
 
 <div class="mail-shell {shellClass}">
   <!-- Folders -->
   <aside class="mail-pane sidebar">
+    <a
+      href="/mail?view=unsubscribes"
+      class="folder-link history-link"
+      class:active={historyView}
+      aria-current={historyView ? 'page' : undefined}
+      on:click|preventDefault={() => goto('/mail?view=unsubscribes')}
+    >
+      <Icon name="unsubscribe" />
+      <span class="name">Unsubscribes</span>
+      <span class="history-hint">history</span>
+    </a>
     {#if loadError}
       <p class="error">{loadError}</p>
     {/if}
@@ -417,6 +437,19 @@
     {/if}
   </aside>
 
+  {#if historyView}
+    <section class="mail-pane history">
+      <div class="list-toolbar">
+        <div class="title-row">
+          <button class="btn icon ghost compact mobile-only" on:click={showSidebar} aria-label="Folders" title="Folders">
+            <Icon name="folder" size={18} />
+          </button>
+          <h2 class="grow ellipsis" style="margin: 0; color: var(--text); font-size: 1rem;">Unsubscribes</h2>
+        </div>
+      </div>
+      <UnsubscribeHistory />
+    </section>
+  {:else}
   <!-- Message list -->
   <section class="mail-pane list">
     <div class="list-toolbar">
@@ -585,6 +618,7 @@
   <section class="mail-pane read">
     <slot />
   </section>
+  {/if}
 
   {#if newFolderAccount}
     <NewFolderModal
@@ -604,3 +638,17 @@
     />
   {/if}
 </div>
+
+<style>
+  .history-link {
+    margin-bottom: 0.45rem;
+    border: 1px solid var(--hairline);
+    background: var(--bg-elevated);
+  }
+  .history-link .history-hint {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--dim);
+  }
+</style>
