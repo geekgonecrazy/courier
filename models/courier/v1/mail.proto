@@ -201,6 +201,12 @@ message MailMessageSummary {
   // mailing list (List-ID) or, when there is no usable List-ID match, the same
   // sender.
   bool after_unsubscribe = 19;
+  // True when the user has already successfully unsubscribed from this
+  // message's mailing list or sender (regardless of when this message arrived).
+  bool unsubscribed = 20;
+  // When the user most recently successfully unsubscribed from this message's
+  // mailing list or sender; absent when unsubscribed is false.
+  google.protobuf.Timestamp unsubscribed_at = 21;
 }
 
 // MailMessage is a full message: the summary fields plus bodies and the
@@ -233,6 +239,8 @@ message MailMessage {
   MailUnsubscribeInfo unsubscribe = 21;
   bool has_unsubscribe = 22;
   bool after_unsubscribe = 23;
+  bool unsubscribed = 24;
+  google.protobuf.Timestamp unsubscribed_at = 25;
 }
 
 message ListMailAccountsRequest {}

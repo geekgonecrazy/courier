@@ -2270,6 +2270,13 @@
         },
         "afterUnsubscribe": {
           "type": "boolean"
+        },
+        "unsubscribed": {
+          "type": "boolean"
+        },
+        "unsubscribedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "description": "MailMessage is a full message: the summary fields plus bodies and the\nattachment list. body_html is only filled in when the caller asks for it."
@@ -2349,6 +2356,15 @@
         "afterUnsubscribe": {
           "type": "boolean",
           "description": "True when this message arrived after the user unsubscribed from the same\nmailing list (List-ID) or, when there is no usable List-ID match, the same\nsender."
+        },
+        "unsubscribed": {
+          "type": "boolean",
+          "description": "True when the user has already successfully unsubscribed from this\nmessage's mailing list or sender (regardless of when this message arrived)."
+        },
+        "unsubscribedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the user most recently successfully unsubscribed from this message's\nmailing list or sender; absent when unsubscribed is false."
         }
       },
       "description": "MailMessageSummary is a message as it appears in lists and search results:\nheaders and flags, no body."

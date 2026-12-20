@@ -20,14 +20,31 @@ type mailMessageStore struct{ db *sql.DB }
 // metadata columns come from mail_message_unsubscribe (LEFT JOIN alias mu).
 const summaryBodyCols = `id, account_id, folder_id, uid_validity, uid, message_id, subject, from_json, to_json, cc_json,
 	participants, sent_at, internal_at, size, seen, flagged, draft, answered, attachments_json, preview`
-const summaryMetaCols = `COALESCE(mu.list_id, '') AS list_id,
+
+// summaryMetaColsFor builds the unsubscribe metadata columns for a message
+// joined to mail_message_unsubscribe as mu. unsubscribed_at is looked up from
+// mail_unsubscribes so it reflects an unsubscribe made after the message was
+// synced without having to rewrite every matching message row.
+func summaryMetaColsFor(alias string) string {
+	meta := `COALESCE(mu.list_id, '') AS list_id,
 	COALESCE(mu.unsubscribe_json, '{}') AS unsubscribe_json,
 	COALESCE(mu.available, 0) AS unsubscribe_available,
 	COALESCE(mu.after_unsubscribe, 0) AS after_unsubscribe,
-	COALESCE(mu.from_email, '') AS from_email`
+	COALESCE(mu.from_email, '') AS from_email,
+	COALESCE((
+		SELECT MAX(u.requested_at) FROM mail_unsubscribes u
+		WHERE u.user_id = (SELECT a.user_id FROM mail_accounts a WHERE a.id = ` + alias + `.account_id)
+		  AND u.status = 'succeeded'
+		  AND (
+			(u.list_id <> '' AND mu.list_id <> '' AND u.list_id = mu.list_id)
+			OR ((u.list_id = '' OR mu.list_id = '') AND u.sender_email <> '' AND u.sender_email = mu.from_email)
+		  )
+	), 0) AS unsubscribed_at`
+	return meta
+}
 
 func summaryColsFor(alias string) string {
-	return prefixCols(alias, summaryBodyCols) + ", " + summaryMetaCols + ", " +
+	return prefixCols(alias, summaryBodyCols) + ", " + summaryMetaColsFor(alias) + ", " +
 		prefixCols(alias, "present, created_at, updated_at")
 }
 
@@ -87,12 +104,13 @@ func scanMessage(row scanner, m *store.MailMessage, extra ...any) error {
 		internalAt                        int64
 		seen, flagged, draft, answered    int64
 		unsubAvailable, afterUnsubscribe  int64
+		unsubscribedAt                    sql.NullInt64
 		present, created, updated         int64
 	)
 	dest := []any{&m.ID, &m.AccountID, &m.FolderID, &m.UIDValidity, &m.UID, &m.MessageID, &m.Subject,
 		&fromJSON, &toJSON, &ccJSON, &m.Participants, &sentAt, &internalAt, &m.Size,
 		&seen, &flagged, &draft, &answered, &attJSON, &m.Preview,
-		&listID, &unsubJSON, &unsubAvailable, &afterUnsubscribe, &fromEmail,
+		&listID, &unsubJSON, &unsubAvailable, &afterUnsubscribe, &fromEmail, &unsubscribedAt,
 		&present, &created, &updated}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -114,6 +132,10 @@ func scanMessage(row scanner, m *store.MailMessage, extra ...any) error {
 	}
 	m.Unsubscribe.ListID = listID
 	m.AfterUnsubscribe = afterUnsubscribe != 0
+	if unsubscribedAt.Valid && unsubscribedAt.Int64 > 0 {
+		t := time.Unix(unsubscribedAt.Int64, 0).UTC()
+		m.UnsubscribedAt = &t
+	}
 	_ = unsubAvailable // availability is derived from URIs; the column is for filtering
 	if sentAt.Valid {
 		t := time.Unix(sentAt.Int64, 0).UTC()

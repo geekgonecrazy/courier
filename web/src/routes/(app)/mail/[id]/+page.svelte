@@ -6,7 +6,7 @@
   import SafeHtml from '$lib/components/SafeHtml.svelte';
   import { mail } from '$lib/api/endpoints';
   import { mailStore } from '$lib/stores/mail';
-  import { formatFullDate, formatAddress, formatAddressList, formatSize } from '$lib/util/format';
+  import { formatFullDate, formatListDate, formatAddress, formatAddressList, formatSize } from '$lib/util/format';
   import type { MailMessage } from '$lib/api/types';
 
   // Reading pane. Opening a message marks it read (on the mail server too);
@@ -37,7 +37,9 @@
           ...message,
           unsubscribe: res.message.unsubscribe,
           hasUnsubscribe: res.message.hasUnsubscribe,
-          afterUnsubscribe: res.message.afterUnsubscribe
+          afterUnsubscribe: res.message.afterUnsubscribe,
+          unsubscribed: res.message.unsubscribed,
+          unsubscribedAt: res.message.unsubscribedAt
         };
       }
       if (res.unsubscribe.status === 'MAIL_UNSUBSCRIBE_STATUS_SUCCEEDED') {
@@ -198,16 +200,27 @@
       {message.subject || '(no subject)'}
     </span>
     {#if message.hasUnsubscribe}
-      <button
-        class="btn compact"
-        class:primary={message.unsubscribe?.oneClick}
-        disabled={unsubscribing}
-        on:click={unsubscribe}
-        title={message.unsubscribe?.oneClick ? 'Unsubscribe using one-click (RFC 8058)' : 'Unsubscribe from this sender'}
-      >
-        <Icon name="unsubscribe" size={15} />
-        {unsubscribing ? 'Unsubscribing…' : 'Unsubscribe'}
-      </button>
+      {#if message.unsubscribed}
+        <span
+          class="unsubscribed-pill"
+          title={`You unsubscribed ${message.unsubscribedAt ? formatFullDate(message.unsubscribedAt) : ''}`}
+        >
+          <Icon name="check" size={14} />
+          <span>Unsubscribed</span>
+          {#if message.unsubscribedAt}<span class="when">{formatListDate(message.unsubscribedAt)}</span>{/if}
+        </span>
+      {:else}
+        <button
+          class="btn compact"
+          class:primary={message.unsubscribe?.oneClick}
+          disabled={unsubscribing}
+          on:click={unsubscribe}
+          title={message.unsubscribe?.oneClick ? 'Unsubscribe using one-click (RFC 8058)' : 'Unsubscribe from this sender'}
+        >
+          <Icon name="unsubscribe" size={15} />
+          {unsubscribing ? 'Unsubscribing…' : 'Unsubscribe'}
+        </button>
+      {/if}
     {/if}
     <button
       class="btn icon ghost compact"
@@ -291,9 +304,13 @@
       </div>
       {#if message.hasUnsubscribe}
         <div class="meta-row">
-          <span class="label">List</span>
+          <span class="label">{message.unsubscribed ? 'Unsubscribed' : 'List'}</span>
           <span class="value">
-            Unsubscribe available{message.unsubscribe?.oneClick ? ' (one-click)' : ''}{message.unsubscribe?.listId ? ` · ${message.unsubscribe.listId}` : ''}
+            {#if message.unsubscribed}
+              {message.unsubscribedAt ? formatFullDate(message.unsubscribedAt) : 'Yes'}{message.unsubscribe?.oneClick ? ' (one-click)' : ''}{message.unsubscribe?.listId ? ` · ${message.unsubscribe.listId}` : ''}
+            {:else}
+              Unsubscribe available{message.unsubscribe?.oneClick ? ' (one-click)' : ''}{message.unsubscribe?.listId ? ` · ${message.unsubscribe.listId}` : ''}
+            {/if}
           </span>
         </div>
       {/if}

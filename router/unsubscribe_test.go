@@ -152,7 +152,7 @@ func TestMailUnsubscribeEndToEnd(t *testing.T) {
 
 	// List-Unsubscribe detection on the source messages.
 	oneClick := initial["One Click News"]
-	if oneClick["hasUnsubscribe"] != true || oneClick["afterUnsubscribe"] != false {
+	if oneClick["hasUnsubscribe"] != true || oneClick["afterUnsubscribe"] != false || oneClick["unsubscribed"] != false {
 		t.Fatalf("one-click message flags = %v", oneClick)
 	}
 	info, _ := oneClick["unsubscribe"].(map[string]any)
@@ -200,6 +200,13 @@ func TestMailUnsubscribeEndToEnd(t *testing.T) {
 		str(rec, "listId") != "news.example.com" || str(rec, "sourceMessageId") != idOf("One Click News") ||
 		str(rec, "senderEmail") != "news@example.com" || str(rec, "completedAt") == "" {
 		t.Fatalf("one-click record = %v", rec)
+	}
+	// The returned message summary now reports it as unsubscribed, with the
+	// date, so the UI swaps the action button for an indicator immediately.
+	returnedMsg := nested(res, "message")
+	if returnedMsg["unsubscribed"] != true || str(returnedMsg, "unsubscribedAt") == "" ||
+		str(returnedMsg, "unsubscribedAt") != str(rec, "requestedAt") {
+		t.Fatalf("message after unsubscribe = %v (record requestedAt %q)", returnedMsg, str(rec, "requestedAt"))
 	}
 	mu.Lock()
 	gotReqs := append([]capturedRequest(nil), captured...)
@@ -280,6 +287,34 @@ func TestMailUnsubscribeEndToEnd(t *testing.T) {
 		t.Fatalf("failed unsubscribe was not tracked: %v", records)
 	}
 
+	// Existing messages now show which are already unsubscribed; a failed
+	// attempt leaves its message actionable.
+	afterActions := bySubject(msgs(""))
+	for subject, want := range map[string]bool{
+		"One Click News": true, "Updates Digest": true, "Mailto List": true,
+		"Regular Mail": false, "Failing List": false,
+	} {
+		got := afterActions[subject]["unsubscribed"] == true
+		if got != want || (want && str(afterActions[subject], "unsubscribedAt") == "") {
+			t.Fatalf("%s unsubscribed = %v (at %q), want %v", subject, got, str(afterActions[subject], "unsubscribedAt"), want)
+		}
+	}
+	// Search results carry the same unsubscribe state.
+	status, search = call(t, client, srv.URL, cookies, "GET", "/v1/mail/messages:search?unsubscribableOnly=true&limit=100", nil)
+	if status != http.StatusOK {
+		t.Fatalf("search unsubscribable after actions: status %d body %v", status, search)
+	}
+	seenUnsubscribed := false
+	for _, raw := range search["messages"].([]any) {
+		m := raw.(map[string]any)
+		if str(m, "subject") == "One Click News" {
+			seenUnsubscribed = m["unsubscribed"] == true && str(m, "unsubscribedAt") != ""
+		}
+	}
+	if !seenUnsubscribed {
+		t.Fatalf("filtered search result did not carry unsubscribed state: %v", search)
+	}
+
 	// --- later mail after a successful unsubscribe is flagged ---
 	// Ensure the new messages' INTERNALDATE is after the unsubscribe times.
 	time.Sleep(1100 * time.Millisecond)
@@ -295,17 +330,17 @@ func TestMailUnsubscribeEndToEnd(t *testing.T) {
 	if len(after) != 9 {
 		t.Fatalf("messages after new mail = %d, want 9", len(after))
 	}
-	if after["Same List New Sender"]["afterUnsubscribe"] != true {
-		t.Fatalf("mail from the same list (new sender) not flagged: %v", after["Same List New Sender"])
+	if after["Same List New Sender"]["afterUnsubscribe"] != true || after["Same List New Sender"]["unsubscribed"] != true {
+		t.Fatalf("mail from the same list (new sender) not flagged/unsubscribed: %v", after["Same List New Sender"])
 	}
-	if after["Same Sender Other List"]["afterUnsubscribe"] != false {
-		t.Fatalf("mail from a different list of the same sender flagged: %v", after["Same Sender Other List"])
+	if after["Same Sender Other List"]["afterUnsubscribe"] != false || after["Same Sender Other List"]["unsubscribed"] != false {
+		t.Fatalf("mail from a different list of the same sender flagged/unsubscribed: %v", after["Same Sender Other List"])
 	}
-	if after["Same Sender No List ID"]["afterUnsubscribe"] != true {
-		t.Fatalf("mail from the same sender without List-ID not flagged: %v", after["Same Sender No List ID"])
+	if after["Same Sender No List ID"]["afterUnsubscribe"] != true || after["Same Sender No List ID"]["unsubscribed"] != true {
+		t.Fatalf("mail from the same sender without List-ID not flagged/unsubscribed: %v", after["Same Sender No List ID"])
 	}
-	if after["Failed List Followup"]["afterUnsubscribe"] != false {
-		t.Fatalf("mail after a failed unsubscribe was flagged: %v", after["Failed List Followup"])
+	if after["Failed List Followup"]["afterUnsubscribe"] != false || after["Failed List Followup"]["unsubscribed"] != false {
+		t.Fatalf("mail after a failed unsubscribe was flagged/unsubscribed: %v", after["Failed List Followup"])
 	}
 
 	// Both filters find the post-unsubscribe messages; the list filter pages

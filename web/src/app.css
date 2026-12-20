@@ -511,11 +511,29 @@ label {
   white-space: nowrap;
 }
 .message-row .after-unsubscribe-badge svg { width: 11px; height: 11px; }
+.message-row .unsubscribed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  padding: 0.16rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  background: rgba(52, 211, 153, 0.08);
+  color: var(--good);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.message-row .unsubscribed-badge svg { width: 11px; height: 11px; }
 .message-row .preview { font-size: 0.82rem; color: var(--muted); margin-top: 0.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-row .flags { display: inline-flex; gap: 0.3rem; align-items: center; color: var(--dim); }
 .message-row .flags svg { width: 13px; height: 13px; }
 .message-row .flags .flagged { color: var(--warn); }
 .message-row .flags .unsub-icon { display: inline-flex; color: var(--accent-2); }
+.message-row .flags .unsub-icon.done { color: var(--good); }
 
 /* Reading pane */
 .read-toolbar {
@@ -546,6 +564,21 @@ label {
 .unsubscribe-warning svg { color: var(--bad); flex-shrink: 0; margin-top: 0.1rem; }
 .unsubscribe-warning strong { display: block; margin-bottom: 0.15rem; }
 .unsubscribe-warning span { color: var(--text-2); }
+.unsubscribed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  background: rgba(52, 211, 153, 0.09);
+  color: var(--good);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.unsubscribed-pill svg { width: 14px; height: 14px; }
+.unsubscribed-pill .when { color: var(--text-2); font-size: 0.75rem; font-weight: 500; }
 .message-head { padding: 0.25rem 0 0.9rem; border-bottom: 1px solid var(--hairline); }
 .message-head .subject { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.015em; margin: 0 0 0.6rem; line-height: 1.25; overflow-wrap: anywhere; }
 .meta-row { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.9rem; padding: 0.12rem 0; }

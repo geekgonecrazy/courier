@@ -351,13 +351,16 @@ type MailMessage struct {
 	// user unsubscribed from the same list or sender.
 	Unsubscribe      MailUnsubscribeInfo
 	AfterUnsubscribe bool
-	BodyText         string
-	BodyHTML         string
-	Raw              []byte
-	SHA256           string
-	Present          bool
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// UnsubscribedAt is when the user most recently successfully unsubscribed
+	// from this message's list or sender; nil when they have not.
+	UnsubscribedAt *time.Time
+	BodyText       string
+	BodyHTML       string
+	Raw            []byte
+	SHA256         string
+	Present        bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // MessageListFilter selects a page of a folder's messages.

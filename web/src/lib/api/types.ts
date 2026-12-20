@@ -142,6 +142,10 @@ export interface MailMessageSummary {
   unsubscribe: MailUnsubscribeInfo | null;
   hasUnsubscribe: boolean;
   afterUnsubscribe: boolean;
+  // True when the user has already unsubscribed from this message's list or
+  // sender; unsubscribedAt is when that most recent successful request was made.
+  unsubscribed: boolean;
+  unsubscribedAt: string | null;
 }
 
 export interface MailMessage extends MailMessageSummary {

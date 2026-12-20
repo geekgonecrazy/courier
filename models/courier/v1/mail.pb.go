@@ -1037,8 +1037,14 @@ type MailMessageSummary struct {
 	// mailing list (List-ID) or, when there is no usable List-ID match, the same
 	// sender.
 	AfterUnsubscribe bool `protobuf:"varint,19,opt,name=after_unsubscribe,json=afterUnsubscribe,proto3" json:"after_unsubscribe,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// True when the user has already successfully unsubscribed from this
+	// message's mailing list or sender (regardless of when this message arrived).
+	Unsubscribed bool `protobuf:"varint,20,opt,name=unsubscribed,proto3" json:"unsubscribed,omitempty"`
+	// When the user most recently successfully unsubscribed from this message's
+	// mailing list or sender; absent when unsubscribed is false.
+	UnsubscribedAt *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=unsubscribed_at,json=unsubscribedAt,proto3" json:"unsubscribed_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *MailMessageSummary) Reset() {
@@ -1204,6 +1210,20 @@ func (x *MailMessageSummary) GetAfterUnsubscribe() bool {
 	return false
 }
 
+func (x *MailMessageSummary) GetUnsubscribed() bool {
+	if x != nil {
+		return x.Unsubscribed
+	}
+	return false
+}
+
+func (x *MailMessageSummary) GetUnsubscribedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UnsubscribedAt
+	}
+	return nil
+}
+
 // MailMessage is a full message: the summary fields plus bodies and the
 // attachment list. body_html is only filled in when the caller asks for it.
 type MailMessage struct {
@@ -1232,9 +1252,11 @@ type MailMessage struct {
 	// misleading markup. Only returned when include_html is set.
 	BodyHtml string `protobuf:"bytes,20,opt,name=body_html,json=bodyHtml,proto3" json:"body_html,omitempty"`
 	// Unsubscribe metadata and post-unsubscribe flag, as on MailMessageSummary.
-	Unsubscribe      *MailUnsubscribeInfo `protobuf:"bytes,21,opt,name=unsubscribe,proto3" json:"unsubscribe,omitempty"`
-	HasUnsubscribe   bool                 `protobuf:"varint,22,opt,name=has_unsubscribe,json=hasUnsubscribe,proto3" json:"has_unsubscribe,omitempty"`
-	AfterUnsubscribe bool                 `protobuf:"varint,23,opt,name=after_unsubscribe,json=afterUnsubscribe,proto3" json:"after_unsubscribe,omitempty"`
+	Unsubscribe      *MailUnsubscribeInfo   `protobuf:"bytes,21,opt,name=unsubscribe,proto3" json:"unsubscribe,omitempty"`
+	HasUnsubscribe   bool                   `protobuf:"varint,22,opt,name=has_unsubscribe,json=hasUnsubscribe,proto3" json:"has_unsubscribe,omitempty"`
+	AfterUnsubscribe bool                   `protobuf:"varint,23,opt,name=after_unsubscribe,json=afterUnsubscribe,proto3" json:"after_unsubscribe,omitempty"`
+	Unsubscribed     bool                   `protobuf:"varint,24,opt,name=unsubscribed,proto3" json:"unsubscribed,omitempty"`
+	UnsubscribedAt   *timestamppb.Timestamp `protobuf:"bytes,25,opt,name=unsubscribed_at,json=unsubscribedAt,proto3" json:"unsubscribed_at,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1428,6 +1450,20 @@ func (x *MailMessage) GetAfterUnsubscribe() bool {
 		return x.AfterUnsubscribe
 	}
 	return false
+}
+
+func (x *MailMessage) GetUnsubscribed() bool {
+	if x != nil {
+		return x.Unsubscribed
+	}
+	return false
+}
+
+func (x *MailMessage) GetUnsubscribedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UnsubscribedAt
+	}
+	return nil
 }
 
 type ListMailAccountsRequest struct {
@@ -3770,7 +3806,7 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x1d\n" +
 	"\n" +
-	"content_id\x18\x04 \x01(\tR\tcontentId\"\xb1\x05\n" +
+	"content_id\x18\x04 \x01(\tR\tcontentId\"\x9a\x06\n" +
 	"\x12MailMessageSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -3794,7 +3830,9 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\apreview\x18\x10 \x01(\tR\apreview\x12A\n" +
 	"\vunsubscribe\x18\x11 \x01(\v2\x1f.courier.v1.MailUnsubscribeInfoR\vunsubscribe\x12'\n" +
 	"\x0fhas_unsubscribe\x18\x12 \x01(\bR\x0ehasUnsubscribe\x12+\n" +
-	"\x11after_unsubscribe\x18\x13 \x01(\bR\x10afterUnsubscribe\"\xcb\x06\n" +
+	"\x11after_unsubscribe\x18\x13 \x01(\bR\x10afterUnsubscribe\x12\"\n" +
+	"\funsubscribed\x18\x14 \x01(\bR\funsubscribed\x12C\n" +
+	"\x0funsubscribed_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\x0eunsubscribedAt\"\xb4\a\n" +
 	"\vMailMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -3822,7 +3860,9 @@ const file_courier_v1_mail_proto_rawDesc = "" +
 	"\tbody_html\x18\x14 \x01(\tR\bbodyHtml\x12A\n" +
 	"\vunsubscribe\x18\x15 \x01(\v2\x1f.courier.v1.MailUnsubscribeInfoR\vunsubscribe\x12'\n" +
 	"\x0fhas_unsubscribe\x18\x16 \x01(\bR\x0ehasUnsubscribe\x12+\n" +
-	"\x11after_unsubscribe\x18\x17 \x01(\bR\x10afterUnsubscribe\"\x19\n" +
+	"\x11after_unsubscribe\x18\x17 \x01(\bR\x10afterUnsubscribe\x12\"\n" +
+	"\funsubscribed\x18\x18 \x01(\bR\funsubscribed\x12C\n" +
+	"\x0funsubscribed_at\x18\x19 \x01(\v2\x1a.google.protobuf.TimestampR\x0eunsubscribedAt\"\x19\n" +
 	"\x17ListMailAccountsRequest\"O\n" +
 	"\x18ListMailAccountsResponse\x123\n" +
 	"\baccounts\x18\x01 \x03(\v2\x17.courier.v1.MailAccountR\baccounts\"'\n" +
@@ -4081,40 +4121,42 @@ var file_courier_v1_mail_proto_depIdxs = []int32{
 	54, // 13: courier.v1.MailMessageSummary.sent_at:type_name -> google.protobuf.Timestamp
 	54, // 14: courier.v1.MailMessageSummary.internal_at:type_name -> google.protobuf.Timestamp
 	4,  // 15: courier.v1.MailMessageSummary.unsubscribe:type_name -> courier.v1.MailUnsubscribeInfo
-	10, // 16: courier.v1.MailMessage.from:type_name -> courier.v1.MailAddress
-	10, // 17: courier.v1.MailMessage.to:type_name -> courier.v1.MailAddress
-	10, // 18: courier.v1.MailMessage.cc:type_name -> courier.v1.MailAddress
-	54, // 19: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
-	54, // 20: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
-	11, // 21: courier.v1.MailMessage.attachments:type_name -> courier.v1.MailAttachment
-	4,  // 22: courier.v1.MailMessage.unsubscribe:type_name -> courier.v1.MailUnsubscribeInfo
-	6,  // 23: courier.v1.ListMailAccountsResponse.accounts:type_name -> courier.v1.MailAccount
-	6,  // 24: courier.v1.GetMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	0,  // 25: courier.v1.CreateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
-	0,  // 26: courier.v1.CreateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
-	6,  // 27: courier.v1.CreateMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	0,  // 28: courier.v1.UpdateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
-	0,  // 29: courier.v1.UpdateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
-	6,  // 30: courier.v1.UpdateMailAccountResponse.account:type_name -> courier.v1.MailAccount
-	6,  // 31: courier.v1.TriggerMailSyncResponse.account:type_name -> courier.v1.MailAccount
-	7,  // 32: courier.v1.ListMailFoldersResponse.folders:type_name -> courier.v1.MailFolder
-	12, // 33: courier.v1.ListMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	13, // 34: courier.v1.GetMailMessageResponse.message:type_name -> courier.v1.MailMessage
-	12, // 35: courier.v1.MarkMailMessageReadResponse.message:type_name -> courier.v1.MailMessageSummary
-	12, // 36: courier.v1.MarkMailMessageUnreadResponse.message:type_name -> courier.v1.MailMessageSummary
-	12, // 37: courier.v1.MoveMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
-	12, // 38: courier.v1.MoveMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	43, // 39: courier.v1.MoveMailMessagesResponse.failures:type_name -> courier.v1.MoveMailMessageFailure
-	12, // 40: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
-	47, // 41: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
-	5,  // 42: courier.v1.UnsubscribeMailMessageResponse.unsubscribe:type_name -> courier.v1.MailUnsubscribeRecord
-	12, // 43: courier.v1.UnsubscribeMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
-	5,  // 44: courier.v1.ListMailUnsubscribesResponse.unsubscribes:type_name -> courier.v1.MailUnsubscribeRecord
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	54, // 16: courier.v1.MailMessageSummary.unsubscribed_at:type_name -> google.protobuf.Timestamp
+	10, // 17: courier.v1.MailMessage.from:type_name -> courier.v1.MailAddress
+	10, // 18: courier.v1.MailMessage.to:type_name -> courier.v1.MailAddress
+	10, // 19: courier.v1.MailMessage.cc:type_name -> courier.v1.MailAddress
+	54, // 20: courier.v1.MailMessage.sent_at:type_name -> google.protobuf.Timestamp
+	54, // 21: courier.v1.MailMessage.internal_at:type_name -> google.protobuf.Timestamp
+	11, // 22: courier.v1.MailMessage.attachments:type_name -> courier.v1.MailAttachment
+	4,  // 23: courier.v1.MailMessage.unsubscribe:type_name -> courier.v1.MailUnsubscribeInfo
+	54, // 24: courier.v1.MailMessage.unsubscribed_at:type_name -> google.protobuf.Timestamp
+	6,  // 25: courier.v1.ListMailAccountsResponse.accounts:type_name -> courier.v1.MailAccount
+	6,  // 26: courier.v1.GetMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	0,  // 27: courier.v1.CreateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
+	0,  // 28: courier.v1.CreateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
+	6,  // 29: courier.v1.CreateMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	0,  // 30: courier.v1.UpdateMailAccountRequest.tls_mode:type_name -> courier.v1.TlsMode
+	0,  // 31: courier.v1.UpdateMailAccountRequest.smtp_tls_mode:type_name -> courier.v1.TlsMode
+	6,  // 32: courier.v1.UpdateMailAccountResponse.account:type_name -> courier.v1.MailAccount
+	6,  // 33: courier.v1.TriggerMailSyncResponse.account:type_name -> courier.v1.MailAccount
+	7,  // 34: courier.v1.ListMailFoldersResponse.folders:type_name -> courier.v1.MailFolder
+	12, // 35: courier.v1.ListMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	13, // 36: courier.v1.GetMailMessageResponse.message:type_name -> courier.v1.MailMessage
+	12, // 37: courier.v1.MarkMailMessageReadResponse.message:type_name -> courier.v1.MailMessageSummary
+	12, // 38: courier.v1.MarkMailMessageUnreadResponse.message:type_name -> courier.v1.MailMessageSummary
+	12, // 39: courier.v1.MoveMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
+	12, // 40: courier.v1.MoveMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	43, // 41: courier.v1.MoveMailMessagesResponse.failures:type_name -> courier.v1.MoveMailMessageFailure
+	12, // 42: courier.v1.SearchMailMessagesResponse.messages:type_name -> courier.v1.MailMessageSummary
+	47, // 43: courier.v1.SendMailRequest.attachments:type_name -> courier.v1.SendMailAttachment
+	5,  // 44: courier.v1.UnsubscribeMailMessageResponse.unsubscribe:type_name -> courier.v1.MailUnsubscribeRecord
+	12, // 45: courier.v1.UnsubscribeMailMessageResponse.message:type_name -> courier.v1.MailMessageSummary
+	5,  // 46: courier.v1.ListMailUnsubscribesResponse.unsubscribes:type_name -> courier.v1.MailUnsubscribeRecord
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_courier_v1_mail_proto_init() }

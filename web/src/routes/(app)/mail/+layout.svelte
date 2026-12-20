@@ -8,7 +8,7 @@
   import NewFolderModal from '$lib/components/NewFolderModal.svelte';
   import ComposeModal from '$lib/components/ComposeModal.svelte';
   import UnsubscribeHistory from '$lib/components/UnsubscribeHistory.svelte';
-  import { formatListDate, formatAddress } from '$lib/util/format';
+  import { formatListDate, formatFullDate, formatAddress } from '$lib/util/format';
   import type { MailAccount, MailFolderKind, MailMessageSummary } from '$lib/api/types';
 
   // Three-pane mail view. The URL is the state: ?account= and &folder= pick
@@ -570,7 +570,13 @@
           <div class="top">
             <span class="sender">{formatAddress(m.from)}</span>
             <span class="flags">
-              {#if m.hasUnsubscribe}<span class="unsub-icon" title="Offers an unsubscribe action"><Icon name="unsubscribe" /></span>{/if}
+              {#if m.hasUnsubscribe}
+                {#if m.unsubscribed}
+                  <span class="unsub-icon done" title={`Unsubscribed ${m.unsubscribedAt ? formatListDate(m.unsubscribedAt) : ''}`}><Icon name="check" /></span>
+                {:else}
+                  <span class="unsub-icon" title="Offers an unsubscribe action"><Icon name="unsubscribe" /></span>
+                {/if}
+              {/if}
               {#if m.hasAttachments}<Icon name="paperclip" />{/if}
               {#if m.flagged}<span class="flagged"><Icon name="star" /></span>{/if}
               <span class="date">{formatListDate(m.internalAt)}</span>
@@ -578,6 +584,12 @@
           </div>
           <div class="subject-row">
             <span class="subject">{m.subject || '(no subject)'}</span>
+            {#if m.hasUnsubscribe && m.unsubscribed}
+              <span class="unsubscribed-badge" title={`Unsubscribed ${formatFullDate(m.unsubscribedAt)}`}>
+                <Icon name="check" size={11} />
+                Unsubscribed{m.unsubscribedAt ? ` ${formatListDate(m.unsubscribedAt)}` : ''}
+              </span>
+            {/if}
             {#if m.afterUnsubscribe}
               <span class="after-unsubscribe-badge" title="Received after you unsubscribed from this sender or list">
                 <Icon name="alert" size={12} /> After unsubscribe

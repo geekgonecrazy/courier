@@ -220,6 +220,8 @@ func summaryFields(m *store.MailMessage) (*courierv1.MailMessageSummary, bool) {
 		Unsubscribe:      unsubscribeInfoToProto(m.Unsubscribe),
 		HasUnsubscribe:   m.Unsubscribe.HasUnsubscribe(),
 		AfterUnsubscribe: m.AfterUnsubscribe,
+		Unsubscribed:     m.UnsubscribedAt != nil,
+		UnsubscribedAt:   tsFromPtr(m.UnsubscribedAt),
 	}
 	return s, hasAttachments
 }
@@ -257,6 +259,8 @@ func messageToProto(m *store.MailMessage, includeHTML bool) *courierv1.MailMessa
 		Unsubscribe:      s.Unsubscribe,
 		HasUnsubscribe:   s.HasUnsubscribe,
 		AfterUnsubscribe: s.AfterUnsubscribe,
+		Unsubscribed:     s.Unsubscribed,
+		UnsubscribedAt:   s.UnsubscribedAt,
 	}
 	if includeHTML {
 		out.BodyHtml = m.BodyHTML
