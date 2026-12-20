@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/mail"
 	"strings"
 	"testing"
@@ -48,6 +49,15 @@ func addr(t *testing.T, s string) mail.Address {
 		t.Fatal(err)
 	}
 	return *a
+}
+
+func decodeQP(t *testing.T, s string) string {
+	t.Helper()
+	b, err := io.ReadAll(quotedprintable.NewReader(strings.NewReader(s)))
+	if err != nil {
+		t.Fatalf("decode quoted-printable: %v", err)
+	}
+	return string(b)
 }
 
 func decodeBase64Body(t *testing.T, s string) string {
@@ -121,11 +131,19 @@ func TestBuildMessagePlain(t *testing.T) {
 	if ct := m.Header.Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 		t.Fatalf("Content-Type = %q", ct)
 	}
+	if cte := m.Header.Get("Content-Transfer-Encoding"); cte != "quoted-printable" {
+		t.Fatalf("Content-Transfer-Encoding = %q, want quoted-printable", cte)
+	}
+	// From is a named address; the bare recipient is written without angle
+	// brackets, as mail clients do.
+	if got := m.Header.Get("To"); got != "bob@example.com" {
+		t.Fatalf("To header = %q, want bare address", got)
+	}
 	body, err := io.ReadAll(m.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decodeBase64Body(t, string(body)); got != "Hello\r\nline two" {
+	if got := decodeQP(t, string(body)); got != "Hello\r\nline two\r\n" {
 		t.Fatalf("body = %q, want CRLF-normalized text", got)
 	}
 }
@@ -158,14 +176,17 @@ func TestBuildMessageAttachments(t *testing.T) {
 	}
 	mr := multipart.NewReader(m.Body, params["boundary"])
 
-	part, err := mr.NextPart()
+	// NextRawPart: the part as sent, with its Content-Transfer-Encoding
+	// header (NextPart hides that header and decodes quoted-printable).
+	part, err := mr.NextRawPart()
 	if err != nil {
 		t.Fatalf("text part: %v", err)
 	}
 	textBody, _ := io.ReadAll(part)
 	if !strings.HasPrefix(part.Header.Get("Content-Type"), "text/plain") ||
-		decodeBase64Body(t, string(textBody)) != "See attached" {
-		t.Fatalf("text part = %q, %q", part.Header.Get("Content-Type"), textBody)
+		part.Header.Get("Content-Transfer-Encoding") != "quoted-printable" ||
+		decodeQP(t, string(textBody)) != "See attached\r\n" {
+		t.Fatalf("text part = %q, %q", part.Header, textBody)
 	}
 
 	part, err = mr.NextPart()

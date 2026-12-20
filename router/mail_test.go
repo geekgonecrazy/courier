@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -531,13 +532,14 @@ func TestMailAPISend(t *testing.T) {
 		}
 		return out
 	}
-	textPart, err := mr.NextPart()
+	textPart, err := mr.NextRawPart()
 	if err != nil {
 		t.Fatalf("text part: %v", err)
 	}
 	textBody, _ := io.ReadAll(textPart)
-	if string(decode(textBody)) != "Hi Bob,\r\nSee attached." {
-		t.Fatalf("text part = %q", decode(textBody))
+	decodedText, err := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(textBody)))
+	if err != nil || string(decodedText) != "Hi Bob,\r\nSee attached.\r\n" {
+		t.Fatalf("text part = %q (%v)", decodedText, err)
 	}
 	attPart, err := mr.NextPart()
 	if err != nil {

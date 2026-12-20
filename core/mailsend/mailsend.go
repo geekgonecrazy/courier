@@ -16,8 +16,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -352,7 +354,7 @@ func BuildMessage(msg Message, now time.Time) (raw []byte, messageID string, err
 	messageID = newMessageID(msg.From.Address, now)
 
 	var b bytes.Buffer
-	writeHeader(&b, "From", msg.From.String())
+	writeHeader(&b, "From", formatAddress(msg.From))
 	writeHeader(&b, "To", joinAddresses(msg.To))
 	if len(msg.Cc) > 0 {
 		writeHeader(&b, "Cc", joinAddresses(msg.Cc))
@@ -364,13 +366,18 @@ func BuildMessage(msg Message, now time.Time) (raw []byte, messageID string, err
 	writeHeader(&b, "Message-ID", "<"+messageID+">")
 	writeHeader(&b, "MIME-Version", "1.0")
 
-	text := normalizeCRLF(msg.Text)
+	// Text is quoted-printable, not base64: an encoded transfer of a short
+	// plain-text body is unusual in real mail and spam filters score it
+	// (base64 "disguised" text), while quoted-printable keeps ASCII text
+	// readable and is what mail clients send for UTF-8 text.
+	text := textBody(msg.Text)
 	if len(msg.Attachments) == 0 {
 		writeHeader(&b, "Content-Type", "text/plain; charset=utf-8")
-		writeHeader(&b, "Content-Transfer-Encoding", "base64")
+		writeHeader(&b, "Content-Transfer-Encoding", "quoted-printable")
 		b.WriteString("\r\n")
-		b.WriteString(base64Lines([]byte(text)))
-		b.WriteString("\r\n")
+		if err := writeQuotedPrintable(&b, text); err != nil {
+			return nil, "", fmt.Errorf("build message: %w", err)
+		}
 		return b.Bytes(), messageID, nil
 	}
 
@@ -380,12 +387,12 @@ func BuildMessage(msg Message, now time.Time) (raw []byte, messageID string, err
 
 	textHeader := textproto.MIMEHeader{}
 	textHeader.Set("Content-Type", "text/plain; charset=utf-8")
-	textHeader.Set("Content-Transfer-Encoding", "base64")
+	textHeader.Set("Content-Transfer-Encoding", "quoted-printable")
 	part, err := mw.CreatePart(textHeader)
 	if err != nil {
 		return nil, "", fmt.Errorf("build message: %w", err)
 	}
-	if _, err := part.Write([]byte(base64Lines([]byte(text)))); err != nil {
+	if err := writeQuotedPrintable(part, text); err != nil {
 		return nil, "", fmt.Errorf("build message: %w", err)
 	}
 	for _, att := range msg.Attachments {
@@ -457,12 +464,39 @@ func writeFolded(b *bytes.Buffer, value string) {
 	}
 }
 
+// formatAddress renders an address the way mail clients do: bare address
+// when there is no display name ("a@example.com", not "<a@example.com>"),
+// otherwise "Name <a@example.com>".
+func formatAddress(a mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
 func joinAddresses(list []mail.Address) string {
 	out := make([]string, 0, len(list))
 	for i := range list {
-		out = append(out, list[i].String())
+		out = append(out, formatAddress(list[i]))
 	}
 	return strings.Join(out, ", ")
+}
+
+// textBody normalizes line endings to CRLF and ends the text with CRLF.
+func textBody(s string) string {
+	s = normalizeCRLF(s)
+	if !strings.HasSuffix(s, "\r\n") {
+		s += "\r\n"
+	}
+	return s
+}
+
+func writeQuotedPrintable(w io.Writer, s string) error {
+	qp := quotedprintable.NewWriter(w)
+	if _, err := qp.Write([]byte(s)); err != nil {
+		return err
+	}
+	return qp.Close()
 }
 
 // encodeHeader makes a header value safe: plain printable ASCII goes through
