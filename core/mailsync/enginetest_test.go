@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/geekgonecrazy/courier/core/secret"
 	"github.com/geekgonecrazy/courier/core/imaptest"
+	"github.com/geekgonecrazy/courier/core/secret"
 	"github.com/geekgonecrazy/courier/store"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 )

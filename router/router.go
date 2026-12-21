@@ -39,12 +39,12 @@ import (
 )
 
 type Deps struct {
-	Cfg        config.Config
-	Logger     *slog.Logger
-	Keys       *auth.KeySet // ES256 signing keys (also published via JWKS)
-	Auth       *controllers.AuthController
-	Mail       *controllers.MailController
-	Calendar   *controllers.CalendarController
+	Cfg      config.Config
+	Logger   *slog.Logger
+	Keys     *auth.KeySet // ES256 signing keys (also published via JWKS)
+	Auth     *controllers.AuthController
+	Mail     *controllers.MailController
+	Calendar *controllers.CalendarController
 	// Google runs "Sign in with Google" (core/google); nil when the server
 	// was built without it (never in main, but tests wire partial Deps).
 	Google     *google.SignIn

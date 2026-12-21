@@ -484,10 +484,10 @@ func TestSearchBySenderAndRecipient(t *testing.T) {
 		subject string
 		body    string
 	}{
-		{1, addr{"Alice Example", "alice@example.com"}, []addr{{"Rita", "rita@example.com"}}, nil, "Invoice one", "please pay"},
-		{2, addr{"Bob Builder", "bob@builder.test"}, []addr{{"Carol", "carol@example.com"}}, []addr{{"Rita", "rita@example.com"}}, "Invoice two", "please pay"},
-		{3, addr{"Rita", "rita@example.com"}, []addr{{"Alice Example", "alice@example.com"}}, nil, "Re: invoice", "already paid"},
-		{4, addr{"Eve", "eve@100%real.test"}, []addr{{"Bob", "bob@builder.test"}}, nil, "Lunch", "off topic"},
+		{uid: 1, from: addr{Name: "Alice Example", Email: "alice@example.com"}, to: []addr{{Name: "Rita", Email: "rita@example.com"}}, subject: "Invoice one", body: "please pay"},
+		{uid: 2, from: addr{Name: "Bob Builder", Email: "bob@builder.test"}, to: []addr{{Name: "Carol", Email: "carol@example.com"}}, cc: []addr{{Name: "Rita", Email: "rita@example.com"}}, subject: "Invoice two", body: "please pay"},
+		{uid: 3, from: addr{Name: "Rita", Email: "rita@example.com"}, to: []addr{{Name: "Alice Example", Email: "alice@example.com"}}, subject: "Re: invoice", body: "already paid"},
+		{uid: 4, from: addr{Name: "Eve", Email: "eve@100%real.test"}, to: []addr{{Name: "Bob", Email: "bob@builder.test"}}, subject: "Lunch", body: "off topic"},
 	}
 	for _, s := range seed {
 		m := msg(folder, s.uid, s.subject, s.body, true)

@@ -35,7 +35,7 @@ func (s *googleStore) CreateSignIn(ctx context.Context, g *store.GoogleSignIn) e
 func (s *googleStore) ConsumeSignIn(ctx context.Context, stateHash string, now time.Time) (*store.GoogleSignIn, error) {
 	defer trackDBOp("delete", "google_signins", "ConsumeSignIn")()
 	var (
-		g               store.GoogleSignIn
+		g                store.GoogleSignIn
 		created, expires int64
 	)
 	err := s.db.QueryRowContext(ctx, `

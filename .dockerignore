@@ -21,13 +21,11 @@ web/dist
 # Embedded frontend placeholder — the build stage overwrites webfs/dist anyway.
 webfs/dist
 
-# Local data: the SQLite database holds the mail cache and encrypted passwords.
-data/
-
 # Local secrets / configs.
 .env
-.env.local
+.env.*
 config.yaml
+opencode.json
 
 # OS junk.
 .DS_Store

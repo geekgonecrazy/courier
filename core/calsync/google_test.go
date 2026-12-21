@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/geekgonecrazy/courier/core/caldavtest"
 	"github.com/geekgonecrazy/courier/core/google"
 	"github.com/geekgonecrazy/courier/core/secret"
-	"github.com/geekgonecrazy/courier/core/caldavtest"
 	"github.com/geekgonecrazy/courier/store"
 	"github.com/geekgonecrazy/courier/store/sqlite"
 )

@@ -1,4 +1,4 @@
-.PHONY: all proto web build server seed dev test tidy
+.PHONY: all proto web build server seed dev test check tidy
 
 GO ?= go
 BIN_DIR ?= bin
@@ -19,7 +19,7 @@ tidy:
 BUILD_ID ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 
 web:
-	cd web && BUILD_ID=$(BUILD_ID) npm install && BUILD_ID=$(BUILD_ID) npm run build
+	cd web && BUILD_ID=$(BUILD_ID) npm ci && BUILD_ID=$(BUILD_ID) npm run build
 	cd web && node scripts/check-build-assets.mjs
 	rm -rf webfs/dist
 	mkdir -p webfs/dist
@@ -27,7 +27,7 @@ web:
 
 GO_LDFLAGS := -s -w -X github.com/geekgonecrazy/courier/webfs.BuildID=$(BUILD_ID)
 
-build: proto web
+build: web
 	mkdir -p $(BIN_DIR)
 	$(GO) build -ldflags "$(GO_LDFLAGS)" -o $(SERVER_BIN) ./cmd/server
 	$(GO) build -o $(SEED_BIN) ./cmd/seed-user
@@ -35,11 +35,11 @@ build: proto web
 # Rebuilds the frontend first: the web build is EMBEDDED in the binary, so a
 # server built without `web` ships whatever stale dist was lying around —
 # which is how installs end up stuck on an old UI while APIs serve fresh data.
-server: proto web
+server: web
 	mkdir -p $(BIN_DIR)
 	$(GO) build -ldflags "$(GO_LDFLAGS)" -o $(SERVER_BIN) ./cmd/server
 
-seed: proto
+seed:
 	mkdir -p $(BIN_DIR)
 	$(GO) build -o $(SEED_BIN) ./cmd/seed-user
 
@@ -51,6 +51,10 @@ dev:
 
 test:
 	$(GO) test ./...
+	$(GO) vet ./...
+
+check: test
+	cd web && npm run check
 
 clean:
 	rm -rf $(BIN_DIR) web/build web/.svelte-kit

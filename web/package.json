@@ -2,6 +2,15 @@
   "name": "courier-web",
   "version": "0.0.1",
   "private": true,
+  "description": "Courier web UI",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/geekgonecrazy/courier.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite dev --host --port 5173",

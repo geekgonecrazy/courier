@@ -14,7 +14,9 @@ data/
 # Local config (use config.yaml.example as template)
 config.yaml
 .env
-.env.local
+.env.*
+!.env.example
+/opencode.json
 
 # Frontend
 web/node_modules/
