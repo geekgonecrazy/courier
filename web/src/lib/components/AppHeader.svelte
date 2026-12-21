@@ -33,7 +33,7 @@
 
 <header class="app-bar">
   <a class="brand" href="/" aria-label="Courier home">
-    <img src="/logo.png" alt="" width={28} height={28} />
+    <img src="/logo.png" alt="" width={36} height={36} />
     <span>Courier</span>
   </a>
 
@@ -108,9 +108,11 @@
     letter-spacing: -0.005em;
   }
   .brand img {
-    border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
     flex-shrink: 0;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
   }
 
   .account-wrap {

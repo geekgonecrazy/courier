@@ -41,7 +41,7 @@
 
 <div class="app-shell no-tabs login-shell">
   <div class="brand">
-    <img class="brand-logo" src="/logo.png" alt="Courier logo" width={96} height={96} />
+    <img class="brand-logo" src="/logo.png" alt="Courier logo" width={120} height={120} />
     <h1 class="title-large" style="margin-top: 0.75rem;">Courier</h1>
     <p class="subtitle">{mode === 'login' ? 'Welcome back.' : 'Set up your account.'}</p>
   </div>
@@ -111,10 +111,10 @@
   }
   .brand { text-align: center; margin-bottom: 1.5rem; }
   .brand-logo {
-    width: 96px;
-    height: 96px;
-    border-radius: 24px;
-    box-shadow: 0 12px 32px -12px rgba(91, 156, 255, 0.35), var(--shadow-card);
+    width: 120px;
+    height: 120px;
+    object-fit: contain;
+    filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
   }
   .brand h1 { margin: 0; }
 </style>

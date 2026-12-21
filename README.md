@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/static/logo.png" width="220" alt="Courier logo">
+</p>
+
 # Courier
 
 A self-hosted email and calendar gateway for humans and AI agents. Courier
