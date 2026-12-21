@@ -300,8 +300,10 @@ label {
   align-items: center;
   gap: 0.5rem;
   height: var(--header-h);
-  margin: 0 -0.25rem 0.75rem;
-  padding: 0 0.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0 1rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
   position: sticky;
   top: 0;
   z-index: 10;
