@@ -6,8 +6,8 @@
   import SafeHtml from '$lib/components/SafeHtml.svelte';
   import { mail } from '$lib/api/endpoints';
   import { mailStore } from '$lib/stores/mail';
-  import { formatFullDate, formatListDate, formatAddress, formatAddressList, formatSize } from '$lib/util/format';
-  import type { MailMessage } from '$lib/api/types';
+  import { formatFullDate, formatListDate, formatAddress, formatAddressDetail, formatParticipant, formatSize } from '$lib/util/format';
+  import type { MailAddress, MailMessage } from '$lib/api/types';
 
   // Reading pane. Opening a message marks it read (on the mail server too);
   // the body is shown as plain text by default, and HTML only in a
@@ -18,6 +18,46 @@
   let markError = '';
   let loading = true;
   let viewHtml = false;
+
+  // Participant names are clickable to reveal the underlying email address.
+  // Keys include the role so the same address can be expanded independently
+  // in From, To and Cc.
+  let expandedParticipants = new Set<string>();
+
+  function participantKey(role: string, email: string): string {
+    return `${role}:${email.toLowerCase()}`;
+  }
+
+  function fromKey(): string {
+    return message?.from ? participantKey('from', message.from.email) : '';
+  }
+
+  function fromExpanded(): boolean {
+    return expandedParticipants.has(fromKey());
+  }
+
+  function fromLabel(): string {
+    return message?.from ? formatParticipant(message.from, fromExpanded()) : '';
+  }
+
+  function fromTitle(): string {
+    return message?.from ? formatAddressDetail(message.from) : '';
+  }
+
+  function toggleFrom() {
+    if (message?.from) toggleParticipant(participantKey('from', message.from.email));
+  }
+
+  function participantLabel(a: MailAddress | null | undefined, key: string): string {
+    return formatParticipant(a, expandedParticipants.has(key));
+  }
+
+  function toggleParticipant(key: string) {
+    const next = new Set(expandedParticipants);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    expandedParticipants = next;
+  }
 
   // Unsubscribing acts on the message's List-Unsubscribe header; the action
   // and its outcome are tracked server-side.
@@ -150,6 +190,7 @@
     markError = '';
     unsubscribeNote = '';
     unsubscribeError = '';
+    expandedParticipants = new Set();
     message = null;
     viewHtml = false;
     try {
@@ -291,12 +332,69 @@
 
     <header class="message-head">
       <h1 class="subject">{message.subject || '(no subject)'}</h1>
-      <div class="meta-row"><span class="label">From</span><span class="value"><span class="strong">{formatAddress(message.from)}</span></span></div>
+      {#if message?.from}
+        <div class="meta-row">
+          <span class="label">From</span>
+          <span class="value">
+            <button
+              class="participant strong"
+              type="button"
+              title={fromTitle()}
+              aria-expanded={fromExpanded()}
+              on:click={toggleFrom}
+            >
+              {fromLabel()}
+            </button>
+          </span>
+        </div>
+      {/if}
       {#if message.to.length > 0}
-        <div class="meta-row"><span class="label">To</span><span class="value">{formatAddressList(message.to)}</span></div>
+        <div class="meta-row">
+          <span class="label">To</span>
+          <span class="value">
+            {#each message.to as recipient, i}
+              {@const toKey = participantKey('to', recipient.email)}
+              {#if recipient.name}
+                <button
+                  class="participant"
+                  type="button"
+                  title={formatAddressDetail(recipient)}
+                  aria-expanded={expandedParticipants.has(toKey)}
+                  on:click={() => toggleParticipant(toKey)}
+                >
+                  {participantLabel(recipient, toKey)}
+                </button>
+              {:else}
+                <span>{formatAddress(recipient)}</span>
+              {/if}
+              {#if i < message.to.length - 1}<span class="participant-sep">, </span>{/if}
+            {/each}
+          </span>
+        </div>
       {/if}
       {#if message.cc.length > 0}
-        <div class="meta-row"><span class="label">Cc</span><span class="value">{formatAddressList(message.cc)}</span></div>
+        <div class="meta-row">
+          <span class="label">Cc</span>
+          <span class="value">
+            {#each message.cc as recipient, i}
+              {@const ccKey = participantKey('cc', recipient.email)}
+              {#if recipient.name}
+                <button
+                  class="participant"
+                  type="button"
+                  title={formatAddressDetail(recipient)}
+                  aria-expanded={expandedParticipants.has(ccKey)}
+                  on:click={() => toggleParticipant(ccKey)}
+                >
+                  {participantLabel(recipient, ccKey)}
+                </button>
+              {:else}
+                <span>{formatAddress(recipient)}</span>
+              {/if}
+              {#if i < message.cc.length - 1}<span class="participant-sep">, </span>{/if}
+            {/each}
+          </span>
+        </div>
       {/if}
       <div class="meta-row">
         <span class="label">Date</span>

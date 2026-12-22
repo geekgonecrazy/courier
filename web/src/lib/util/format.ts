@@ -36,6 +36,18 @@ export function formatAddress(a: MailAddress | null | undefined): string {
   return a.name || a.email || '(no address)';
 }
 
+/** The compact participant plus the underlying email: "Ada Lovelace <ada@example.com>". */
+export function formatAddressDetail(a: MailAddress | null | undefined): string {
+  if (!a) return '';
+  if (!a.name) return a.email || '(no address)';
+  return a.email ? `${a.name} <${a.email}>` : a.name;
+}
+
+/** A participant that can reveal the underlying email on click. */
+export function formatParticipant(a: MailAddress | null | undefined, expanded = false): string {
+  return expanded ? formatAddressDetail(a) : formatAddress(a);
+}
+
 export function formatAddressList(list: MailAddress[] | undefined): string {
   return (list ?? []).map(formatAddress).join(', ');
 }
