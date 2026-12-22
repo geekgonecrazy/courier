@@ -321,15 +321,19 @@
         <div class="meta-row">
           <span class="label">From</span>
           <span class="value">
-            <button
-              class="participant strong"
-              type="button"
-              title={fromDetail}
-              aria-expanded={fromExpanded}
-              on:click={() => toggleParticipant(participantKey('from', fromEmail))}
-            >
-              {fromText}
-            </button>
+            {#if fromExpanded}
+              <span class="participant expanded strong">{fromDetail}</span>
+            {:else}
+              <button
+                class="participant strong"
+                type="button"
+                title={fromDetail}
+                aria-expanded={fromExpanded}
+                on:click={() => toggleParticipant(participantKey('from', fromEmail))}
+              >
+                {fromCompact}
+              </button>
+            {/if}
           </span>
         </div>
       {/if}
@@ -340,15 +344,19 @@
             {#each message.to as recipient, i}
               {@const toKey = participantKey('to', recipient.email)}
               {#if recipient.name}
-                <button
-                  class="participant"
-                  type="button"
-                  title={formatAddressDetail(recipient)}
-                  aria-expanded={expandedParticipants.has(toKey)}
-                  on:click={() => toggleParticipant(toKey)}
-                >
-                  {expandedParticipants.has(toKey) ? formatAddressDetail(recipient) : formatAddress(recipient)}
-                </button>
+                {#if expandedParticipants.has(toKey)}
+                  <span class="participant expanded">{formatAddressDetail(recipient)}</span>
+                {:else}
+                  <button
+                    class="participant"
+                    type="button"
+                    title={formatAddressDetail(recipient)}
+                    aria-expanded={expandedParticipants.has(toKey)}
+                    on:click={() => toggleParticipant(toKey)}
+                  >
+                    {formatAddress(recipient)}
+                  </button>
+                {/if}
               {:else}
                 <span>{formatAddress(recipient)}</span>
               {/if}
@@ -364,15 +372,19 @@
             {#each message.cc as recipient, i}
               {@const ccKey = participantKey('cc', recipient.email)}
               {#if recipient.name}
-                <button
-                  class="participant"
-                  type="button"
-                  title={formatAddressDetail(recipient)}
-                  aria-expanded={expandedParticipants.has(ccKey)}
-                  on:click={() => toggleParticipant(ccKey)}
-                >
-                  {expandedParticipants.has(ccKey) ? formatAddressDetail(recipient) : formatAddress(recipient)}
-                </button>
+                {#if expandedParticipants.has(ccKey)}
+                  <span class="participant expanded">{formatAddressDetail(recipient)}</span>
+                {:else}
+                  <button
+                    class="participant"
+                    type="button"
+                    title={formatAddressDetail(recipient)}
+                    aria-expanded={expandedParticipants.has(ccKey)}
+                    on:click={() => toggleParticipant(ccKey)}
+                  >
+                    {formatAddress(recipient)}
+                  </button>
+                {/if}
               {:else}
                 <span>{formatAddress(recipient)}</span>
               {/if}

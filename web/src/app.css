@@ -607,6 +607,13 @@ label {
 .meta-row .participant.strong { color: var(--text); font-weight: 600; }
 .meta-row .participant:hover { color: var(--accent-2); text-decoration-color: currentColor; }
 .meta-row .participant:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meta-row .participant.expanded {
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  color: var(--text);
+  text-decoration: none;
+}
 .meta-row .participant-sep { color: var(--text-2); }
 
 .body-text {
